@@ -215,11 +215,7 @@ def fetch_github_token_from_infisical() -> str:
 
 
 def fetch_existing_lists(gql: _GitHubGQLSession) -> dict[str, dict[str, Any]]:
-    """Fetch viewer list metadata, then paginate `items(first: 100)` per list.
-
-    Splitting items out of `GQL_ALL_LISTS` avoids GitHub's 10,000-node nested
-    GraphQL timeout (`502 Bad Gateway`) once 25+ lists hold hundreds of repos.
-    """
+    """Fetch viewer list metadata, then paginate `items(first: 100)` per list."""
     data = gql.call(GQL_ALL_LISTS, {})
     out: dict[str, dict[str, Any]] = {}
     for node in data["viewer"]["lists"]["nodes"]:
@@ -450,7 +446,6 @@ LISTS: list[dict[str, Any]] = [
         "name": "IT Support & Device Mgmt",
         "description": "Work ticketing, end-user IT, and per-device tooling — help-desk, install, configure, repair, find, led by guided-tickets.",
         "members": [
-            "StuartJAtkinson/EMailParseAI",
             "StuartJAtkinson/guided-tickets",
             "atlassian-api/atlassian-python-api",
             "awesome-foss/awesome-sysadmin",
@@ -488,17 +483,13 @@ LISTS: list[dict[str, Any]] = [
         "name": "Ingestion",
         "description": "Rung 6 / Data Input: pull external streams (social, footprint, calendar, email, documents, audio, web) into local repositories for facet splitting and presentation.",
         "members": [
-            "StuartJAtkinson/discord-transcriber",
             "StuartJAtkinson/dnd-session-recorder",
-            "StuartJAtkinson/EMailParseAI",
             "StuartJAtkinson/FreshView",
             "StuartJAtkinson/headless-recorder",
             "StuartJAtkinson/multitudes",
             "StuartJAtkinson/playwright-tampermonkey-mcp",
             "StuartJAtkinson/portia",
             "StuartJAtkinson/socialMediaArchiver",
-            "StuartJAtkinson/STTScrape",
-            "StuartJAtkinson/YouTubeExtension",
             "ActivityWatch/aw-import-ical",
             "airbytehq/airbyte",
             "aisingapore/TagUI",
@@ -606,7 +597,6 @@ LISTS: list[dict[str, Any]] = [
         "name": "Data Vis & Web/API",
         "description": "Rung 5 / Data Systems & Web: diagramming, charting, graph layouts, BI apps, API gateways, OpenAPI/GraphQL, and web UI.",
         "members": [
-            "StuartJAtkinson/venn.js",
             "alyssaxuu/flowy",
             "animate-css/animate.css",
             "api-platform/api-platform",
@@ -667,7 +657,6 @@ LISTS: list[dict[str, Any]] = [
             "StuartJAtkinson/Atelier-Harness",
             "StuartJAtkinson/Atelier-Synthesis",
             "StuartJAtkinson/crewAI-examples",
-            "StuartJAtkinson/Multi-agent-DataAnalysis",
             "agent0ai/agent-zero",
             "Aider-AI/aider",
             "aimug-org/austin_langchain",
@@ -820,7 +809,6 @@ LISTS: list[dict[str, Any]] = [
         "name": "3D, Vision & Photogrammetry",
         "description": "Computer vision, photo restoration, OCR, segmentation (SAM), photogrammetry, NeRF/Gaussian splatting, and 3D assets.",
         "members": [
-            "StuartJAtkinson/AIPhotoRestore",
             "ageitgey/face_recognition",
             "allenai/objaverse-xl",
             "autonomousvision/sdfstudio",
@@ -983,7 +971,6 @@ LISTS: list[dict[str, Any]] = [
         "name": "Civic & Public Affairs",
         "description": "Public sector, gov data, civic tech — domain-specific tooling for civic workflows.",
         "members": [
-            "StuartJAtkinson/canvassing-planner",
             "StuartJAtkinson/democracy-watcher",
             "StuartJAtkinson/organised-commons",
             "Betree/democracy-watcher",
@@ -1108,9 +1095,7 @@ LISTS: list[dict[str, Any]] = [
         "name": "Video",
         "description": "Browser-based loudness/transcript auto-editing, clip review, scene detection, and Insta360 workflows.",
         "members": [
-            "StuartJAtkinson/ClipsReview",
             "StuartJAtkinson/video-autoeditor",
-            "StuartJAtkinson/VTuberLIVE",
             "169/intelli-video",
             "alex-plekhanov/insvtools",
             "Breakthrough/PySceneDetect",
@@ -1133,8 +1118,6 @@ LISTS: list[dict[str, Any]] = [
             "StuartJAtkinson/crlngn-ddb-bridge",
             "StuartJAtkinson/dae",
             "StuartJAtkinson/ddb-importer",
-            "StuartJAtkinson/dnd-aFirstStep",
-            "StuartJAtkinson/dnd-aMagaAdventure",
             "StuartJAtkinson/dnd-session-recorder",
             "StuartJAtkinson/foundry-mcp-bridge",
             "StuartJAtkinson/foundry-vtt-ddb-bridge",
@@ -1185,7 +1168,6 @@ LISTS: list[dict[str, Any]] = [
         "description": "Cross-store game library aggregator (Playnite / BigBox / LaunchBox style) and HowLongToBeat backlog tracking, led by playnite-distill.",
         "members": [
             "StuartJAtkinson/playnite-distill",
-            "StuartJAtkinson/SteamScrape",
             "airscripts/awesome-steam-deck",
             "Depressurizer/Depressurizer",
             "dragoonDorise/EmuDeck",
@@ -1200,9 +1182,11 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/BlossomsPokemonGoManager",
             "StuartJAtkinson/game-across-the-obelisk",
+            "StuartJAtkinson/game-dungeonQuest",
             "StuartJAtkinson/game-eversiege",
             "StuartJAtkinson/game-final-fantasy-xiv",
             "StuartJAtkinson/game-guild-wars",
+            "StuartJAtkinson/game-sinsOfASolarEmpire",
             "StuartJAtkinson/game-zelda-botw",
             "StuartJAtkinson/Pokedex-RL",
             "StuartJAtkinson/PokeManager",
@@ -1251,7 +1235,6 @@ LISTS: list[dict[str, Any]] = [
         "description": "Mod-to-save synchronisation (syncmods), in-game plugins and overlays (loot filters, WoW/FFXIV addons, DFHack), save managers, engines, and decompilations.",
         "members": [
             "StuartJAtkinson/d4lf-personal",
-            "StuartJAtkinson/FFXIVPlugin",
             "StuartJAtkinson/rood-boi",
             "StuartJAtkinson/rood-reverse",
             "StuartJAtkinson/wow-sja-addon",
@@ -1267,6 +1250,7 @@ LISTS: list[dict[str, Any]] = [
             "EreHuc/Tetra-Master-JS",
             "FoxdieTeam/mgs_reversing",
             "Gh0stBlade/KAIN2",
+            "goatcorp/SamplePlugin",
             "godotengine/godot",
             "heroiclabs/nakama",
             "josh-perry/Tetra-Master-Clone",
