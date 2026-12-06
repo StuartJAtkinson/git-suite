@@ -54,7 +54,18 @@ query AllLists {
   viewer {
     lists(first: 100) {
       totalCount
-      nodes { id name slug description isPrivate }
+      nodes {
+        id
+        name
+        slug
+        description
+        isPrivate
+        items(first: 100) {
+          nodes {
+            ... on Repository { id }
+          }
+        }
+      }
     }
   }
 }
@@ -65,9 +76,6 @@ query RepoId($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     id
     nameWithOwner
-    lists(first: 100) {
-      nodes { id }
-    }
   }
 }
 """.strip()
@@ -204,8 +212,8 @@ def update_list_description(list_id: str, description: str, token: str) -> None:
     github_gql(GQL_UPDATE_LIST, {"listId": list_id, "description": description}, token)
 
 
-def repo_node_id(slug: str, token: str) -> tuple[str, str, list[str]] | None:
-    """Resolve 'owner/name' → (global node id, nameWithOwner, existing list ids), or None on 404.
+def repo_node_id(slug: str, token: str) -> tuple[str, str] | None:
+    """Resolve 'owner/name' → (global node id, nameWithOwner), or None on 404.
 
     Bare names fall back to the viewer as owner — owned repos live there.
     """
@@ -224,8 +232,7 @@ def repo_node_id(slug: str, token: str) -> tuple[str, str, list[str]] | None:
     repo = data.get("repository")
     if repo is None:
         return None
-    existing_ids = [n["id"] for n in (repo.get("lists", {}).get("nodes") or []) if n.get("id")]
-    return repo["id"], repo["nameWithOwner"], existing_ids
+    return repo["id"], repo["nameWithOwner"]
 
 
 def add_repo_to_list(item_id: str, list_id: str, token: str,
@@ -563,6 +570,13 @@ def main() -> int:
     existing_lists = fetch_existing_lists(github_token)
     print(f"Pre-existing viewer lists: {len(existing_lists)}")
 
+    item_lists: dict[str, set[str]] = {}
+    for lst_node in existing_lists.values():
+        lid = lst_node["id"]
+        for item in (lst_node.get("items", {}).get("nodes") or []):
+            if item and item.get("id"):
+                item_lists.setdefault(item["id"], set()).add(lid)
+
     created, reused, members_added, members_skipped, members_aspirational = 0, 0, 0, 0, 0
     descriptions_updated = 0
     skipped_details: list[str] = []
@@ -594,8 +608,10 @@ def main() -> int:
                 members_skipped += 1
                 skipped_details.append(f"  - {spec['name']}: {slug} (404)")
                 continue
-            node_id, _, existing_ids = rid
-            add_repo_to_list(node_id, lst["id"], github_token, existing_ids)
+            node_id, _ = rid
+            prior = sorted(item_lists.get(node_id, set()))
+            add_repo_to_list(node_id, lst["id"], github_token, prior)
+            item_lists.setdefault(node_id, set()).add(lst["id"])
             members_added += 1
 
     print()
