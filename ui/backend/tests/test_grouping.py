@@ -70,3 +70,21 @@ def test_reset_clears_everything(isolated_grouping):
     assert ledger["statuses"] == {}
     assert ledger["clumps"] == {}
     assert ledger["round"] == 0
+
+
+def test_seed_preserves_previously_settled_repos(isolated_grouping):
+    ledger = isolated_grouping.seed_from_clusters(_payload())
+    ledger["statuses"]["tilemaker"]["status"] = "settled"
+    isolated_grouping.save(ledger)
+
+    # Next round tries to move tilemaker into 'media' — settled mark freezes it in 'map-suite'
+    next_round = _payload()
+    next_round["clusters"][0]["members"] = [
+        {"full_name": "planetiler", "repo": "planetiler", "name": "planetiler"},
+    ]
+    next_round["clusters"][1]["members"].append(
+        {"full_name": "tilemaker", "repo": "tilemaker", "name": "tilemaker"},
+    )
+    reseeded = isolated_grouping.seed_from_clusters(next_round)
+    assert reseeded["statuses"]["tilemaker"]["status"] == "settled"
+    assert reseeded["statuses"]["tilemaker"]["clump"] == "map-suite"

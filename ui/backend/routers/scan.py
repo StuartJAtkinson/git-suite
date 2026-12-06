@@ -38,6 +38,7 @@ def _categorise(repo: dict, placement: dict[str, dict]) -> dict:
         "aim": repo.get("description") or "",
         "url": repo.get("html_url", ""),
         "visibility": "private" if repo.get("private") else "public",
+        "language": repo.get("language") or "",
         # enriched signal (all come free in the repos list response)
         "stars": repo.get("stargazers_count") or 0,
         "is_fork": 1 if repo.get("fork") else 0,
@@ -111,32 +112,17 @@ async def scan_ws(websocket: WebSocket, scan_id: str):
         await db.executemany(
             """INSERT OR REPLACE INTO repos
                (scan_id, name, full_name, super_cat, mid_cat, aim, url, visibility,
-                stars, is_fork, pushed_at, topics, archived, size)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                language, stars, is_fork, pushed_at, topics, archived, size)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [
                 (
                     scan_id, r["name"], r.get("full_name"), r["super_cat"], r["mid_cat"],
-                    r["aim"], r["url"], r["visibility"],
+                    r["aim"], r["url"], r["visibility"], r["language"],
                     r["stars"], r["is_fork"], r["pushed_at"], r["topics"], r["archived"], r["size"],
                 )
                 for r in repos
             ],
         )
-        # Snapshot forks straight from the scan rows — no second /user/repos
-        # pull (which is what tripped GitHub's secondary rate limit). The list
-        # response has no `parent`, so parent_full_name is "" (same as before).
-        forks = [r for r in repos if r.get("is_fork")]
-        await db.execute("DELETE FROM fork")
-        if forks:
-            await db.executemany(
-                """INSERT OR REPLACE INTO fork
-                   (full_name, name, owner, description, topics,
-                    parent_full_name, pushed_at, archived, url)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
-                [(r.get("full_name") or "", r["name"], username, r.get("aim") or "",
-                  r["topics"], "", r.get("pushed_at") or "",
-                  r.get("archived") or 0, r.get("url") or "") for r in forks],
-            )
         await db.execute(
             "UPDATE scan_meta SET repo_count = ?, finished_at = datetime('now') WHERE scan_id = ?",
             (len(repos), scan_id),
@@ -326,6 +312,8 @@ async def distill_records(session_id: str):
     await require_session(session_id)
     repos = await _repos_for_distill(session_id)
     keys = [distill_svc._key(r) for r in repos]   # ponytail: re-use the cache key fn
+    if not keys:
+        return {}
     async for db in get_db():
         rows = await db.execute_fetchall(
             f"SELECT repo, record FROM repo_domain "
@@ -383,9 +371,10 @@ async def set_note(session_id: str, body: NoteRequest):
                 (session_id, repo, note),
             )
         # Step 6: a new note supersedes the old recommendation (Notes > Distill).
+        short = repo.rsplit("/", 1)[-1]
         await db.execute(
-            "DELETE FROM feature_recommendations WHERE session_id = ? AND source_repo = ?",
-            (session_id, repo),
+            "DELETE FROM feature_recommendations WHERE session_id = ? AND source_repo IN (?, ?)",
+            (session_id, repo, short),
         )
         await db.commit()
     return {"repo": repo, "note": note}

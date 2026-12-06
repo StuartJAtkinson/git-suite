@@ -34,15 +34,12 @@ import logging
 import re
 from urllib.parse import urlparse
 
+from services.migration import slug
+
 log = logging.getLogger(__name__)
 
 
 # --- naming ---------------------------------------------------------------
-
-def slug(name: str) -> str:
-    """Mirror migration.slug() so module paths line up across the two features."""
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-
 
 def _module_for(repo: str, override: str | None) -> str:
     return slug(override) if override else slug(repo)

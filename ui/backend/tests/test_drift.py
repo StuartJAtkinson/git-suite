@@ -50,26 +50,11 @@ def test_history_returns_oldest_last_by_default(temp_db, isolated_plan):
 
 def test_scheduler_interval_floor(monkeypatch):
     """A misconfigured interval can't push the scheduler below the floor."""
+    import routers.config as cfg_mod
     from services import drift
     s = drift.DriftScheduler()
-
-    import json
-    from pathlib import Path
-    cfg_path = Path.home() / ".git-suite" / "config.json"
-    original = None
-    if cfg_path.exists():
-        original = cfg_path.read_text(encoding="utf-8")
-
-    try:
-        # Point the scheduler at a tiny in-memory config.
-        cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        cfg_path.write_text(json.dumps({"drift": {"interval_seconds": 5}}), encoding="utf-8")
-        assert asyncio.run(s._interval()) == drift.MIN_INTERVAL_SECONDS
-    finally:
-        if original is None:
-            cfg_path.unlink(missing_ok=True)
-        else:
-            cfg_path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(cfg_mod, "_load", lambda: {"drift": {"interval_seconds": 5}})
+    assert asyncio.run(s._interval()) == drift.MIN_INTERVAL_SECONDS
 
 
 def test_router_endpoints(temp_db, isolated_plan):

@@ -63,3 +63,10 @@ def test_to_prompt_records_disambiguates_star_identifier():
     ids = [r["name"] for r in records]
     assert ids == ["owned-repo", "alice/server", "bob/server"]
     assert len(set(ids)) == 3   # no collision between the two "server" stars
+
+
+def test_fit_to_budget_stops_when_no_readmes_remain():
+    bundle = [{"name": "r1", "readme": "", "purpose": "keep me", "entities": [], "domain": "d"}]
+    trimmed, meta = asyncio.run(themes_bundle.fit_to_budget(bundle, target_tokens=1))
+    assert trimmed[0]["purpose"] == "keep me"
+    assert "no readmes left" in meta["stop_reason"]

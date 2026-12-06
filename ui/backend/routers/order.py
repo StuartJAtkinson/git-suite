@@ -27,7 +27,7 @@ from database import get_db
 from routers.auth import require_session
 from routers.readme import push_alignment
 from routers.reconcile import reconcile
-from services import llm
+from services import distill, llm
 from services.columns import COLUMNS, COL_FLAGS, default_compat_tags
 
 log = logging.getLogger(__name__)
@@ -353,20 +353,6 @@ Reply with JSON only — no prose, no fences.
     return out
 
 
-async def _distilled_record(repo: str) -> dict:
-    """purpose/entities/domain for one repo from the distill cache, or empty
-    strings/list if it's never been distilled."""
-    async for db in get_db():
-        rows = await db.execute_fetchall(
-            "SELECT record FROM repo_domain WHERE repo = ?", (repo,))
-    if not rows or not rows[0]["record"]:
-        return {"purpose": "", "entities": [], "domain": ""}
-    try:
-        return json.loads(rows[0]["record"])
-    except Exception:
-        return {"purpose": "", "entities": [], "domain": ""}
-
-
 class SuggestFeaturesRequest(BaseModel):
     repo: str
 
@@ -396,7 +382,7 @@ async def suggest_features(session_id: str, hub: str, body: SuggestFeaturesReque
     cols = [c for c in COLUMNS if row and row[COL_FLAGS[c]]] if row else []
     col_str = ", ".join(cols) or "unclassified"
     d = row or {}
-    rec = await _distilled_record(body.repo)
+    rec = await distill.get_record(body.repo)
 
     system = (
         "You identify the concrete FEATURES a software repo provides — "
@@ -534,7 +520,7 @@ async def align_principles(session_id: str, hub: str):
 
     rows: list[dict] = []
     for repo in members:
-        rec = await _distilled_record(repo)
+        rec = await distill.get_record(repo)
         rows.append({"repo": repo,
                      "purpose": rec.get("purpose", ""),
                      "domain": rec.get("domain", ""),

@@ -23,20 +23,11 @@ from __future__ import annotations
 
 import json
 import logging
-import re
-from collections import Counter
 
-from services import distill, llm
+from grouping_store import _slugify as _slug
+from services import llm
 
 log = logging.getLogger(__name__)
-
-
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
-
-
-def _slug(name: str) -> str:
-    s = _SLUG_RE.sub("-", (name or "").lower()).strip("-")
-    return s or "theme"
 
 
 _SYS = (

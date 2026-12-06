@@ -16,24 +16,6 @@ _DEFAULT_MODELS = {pid: meta["default_model"] for pid, meta in _PROVIDERS.items(
 ALL_PROVIDERS = list(_DEFAULT_MODELS.keys())
 
 
-def _apply_env_from_config():
-    """Read anthropic key from config.json and export as ANTHROPIC_API_KEY env var.
-    Config file takes priority over .env file — allows zero-env deployment."""
-    try:
-        if _CONFIG_FILE.exists():
-            cfg = json.loads(_CONFIG_FILE.read_text())
-            key = cfg.get("llm_keys", {}).get("anthropic") or cfg.get("anthropic_api_key")
-            if key and not os.environ.get("ANTHROPIC_API_KEY"):
-                os.environ["ANTHROPIC_API_KEY"] = key
-                log.info("ANTHROPIC_API_KEY loaded from ~/.git-suite/config.json")
-    except Exception as exc:
-        log.warning("could not apply config env vars: %s", exc)
-
-
-# Apply at import time (before uvicorn forks workers)
-_apply_env_from_config()
-
-
 def _load() -> dict:
     try:
         _CONFIG_DIR.mkdir(exist_ok=True)
@@ -54,14 +36,12 @@ class ConfigGetResponse(BaseModel):
     llm_keys: dict[str, str]
     llm_models: dict[str, str]
     llm_priority_order: list[str]
-    embedding_models: dict[str, str]   # provider -> embedding model (opt-in)
 
 
 class ConfigPostRequest(BaseModel):
     llm_keys: dict[str, str] | None = None
     llm_models: dict[str, str] | None = None
     llm_priority_order: list[str] | None = None
-    embedding_models: dict[str, str] | None = None
 
 
 @router.get("/config", response_model=ConfigGetResponse)
@@ -74,18 +54,17 @@ async def get_config():
     return ConfigGetResponse(
         llm_keys=cfg.get("llm_keys", {}), llm_models=models,
         llm_priority_order=cfg.get("llm_priority_order", []),
-        embedding_models=cfg.get("embedding_models", {}),
     )
 
 
 @router.post("/config")
 async def post_config(body: ConfigPostRequest):
+    from services import llm
     cfg = _load()
     cfg.update(body.model_dump(exclude_none=True))
-    # Legacy: call URLs are hardcoded per provider now (they're a standard
-    # element of each API) — scrub any old override from saved configs.
     cfg.pop("llm_base_urls", None)
     _save(cfg)
+    llm.reset_floor()
     log.info("config saved")
     return {"saved": True}
 
@@ -133,12 +112,10 @@ async def list_providers():
 
 @router.get("/config/llm-status")
 async def llm_status():
-    """Resolved LLM failover chain + embeddings chain (no secrets)."""
-    from services import llm, embeddings
+    """Resolved LLM failover chain (no secrets)."""
+    from services import llm
     chain = llm.chain_summary()
-    embed_chain = [{"provider": n, "model": m} for n, _k, m in embeddings.build_chain()]
     return {
         "configured": bool(chain),
         "chain": chain,
-        "embeddings": {"configured": bool(embed_chain), "chain": embed_chain},
     }

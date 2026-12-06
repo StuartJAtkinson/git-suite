@@ -15,14 +15,9 @@ router = APIRouter()
 @router.get("/drift/status")
 async def drift_status():
     """Latest snapshot + the interval the scheduler is using."""
+    from routers.config import _load
     latest = await drift.latest_snapshot()
-    import json
-    from pathlib import Path
-    p = Path.home() / ".git-suite" / "config.json"
-    try:
-        cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-    except (OSError, ValueError):
-        cfg = {}
+    cfg = _load()
     interval = int(cfg.get("drift", {}).get("interval_seconds") or drift.DEFAULT_INTERVAL_SECONDS)
     return {"latest": latest, "interval_seconds": interval}
 

@@ -125,7 +125,7 @@ async def build_raw_bundle(session_id: str) -> list[dict]:
     from routers.reconcile import reconcile
     from routers.stars import _load_stars
     recon = await reconcile(session_id)
-    repos = recon.get("repos", [])
+    repos = [r for r in recon.get("orphans", recon.get("repos", [])) if not r.get("is_star")]
     stars = await _load_stars()
 
     # Project to the shape distill expects + parse owner/name out of the URL.
@@ -203,10 +203,12 @@ async def build_raw_bundle(session_id: str) -> list[dict]:
 
 # ── size cohort + summarise ─────────────────────────────────────────────────
 def _cohort_top_pct(bundle: list[dict], pct: float) -> list[int]:
-    """Indices into bundle for the top `pct`% by readme char count. Ties broken
-    deterministically by name."""
+    """Indices into bundle for the top `pct`% by readme char count (non-empty only).
+    Ties broken deterministically by name."""
     sizes = [(len(b.get("readme") or ""), b.get("name") or "", i)
-             for i, b in enumerate(bundle)]
+             for i, b in enumerate(bundle) if b.get("readme")]
+    if not sizes:
+        return []
     sizes.sort(reverse=True)               # big first
     cutoff = max(1, int(len(sizes) * pct))
     return sorted([i for _, _, i in sizes[:cutoff]])
@@ -291,6 +293,9 @@ async def fit_to_budget(bundle: list[dict],
 
         # Pick the top 25% by current readme size. Summarise them.
         cohort_indices = _cohort_top_pct(cur, 0.25)
+        if not cohort_indices:
+            meta["stop_reason"] = f"no readmes left to summarise at pass {it}"
+            return cur, meta
         targets = [cur[i] for i in cohort_indices]
         before_chars = [len(t.get("readme") or "") for t in targets]
         summaries = await _summarise_cohort(targets)

@@ -105,33 +105,3 @@ async def set_verdict(body: VerdictRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     await _invalidate_all_clusters()
     return result
-
-
-class ForbidRequest(BaseModel):
-    repo: str
-    hub: str
-
-
-class ForbidClearRequest(BaseModel):
-    repo: str
-
-
-@router.post("/plan/forbid")
-async def forbid(body: ForbidRequest):
-    """Sticky 'never re-cluster this repo into hub <hub>'. Cleared automatically
-    once the repo is placed (absorb / archive / keep)."""
-    result = plan_store.set_forbid(body.repo, body.hub)
-    await _invalidate_all_clusters()
-    return result
-
-
-@router.delete("/plan/forbid")
-async def clear_forbid(body: ForbidClearRequest):
-    result = plan_store.clear_forbids(body.repo)
-    await _invalidate_all_clusters()
-    return result
-
-
-@router.get("/plan/forbids")
-async def list_forbids():
-    return plan_store.forbids_map()

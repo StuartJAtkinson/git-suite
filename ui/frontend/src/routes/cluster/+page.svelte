@@ -26,6 +26,21 @@
   let customText = {};         // questionId -> free-text
   let editingId = null;
   let editingValue = '';
+  let formingId = null;
+
+  async function formHub(t) {
+    formingId = t.id; errorMsg = ''; msg = '';
+    try {
+      const members = t.members.filter((m) => m.source !== 'star').map((m) => m.repo);
+      const r = await api.formHub($session.session_id, {
+        hub_name: t.name,
+        description: t.description,
+        members,
+      });
+      msg = `Formed hub "${r.hub}" (${r.absorbed.length} grouped).`;
+    } catch (e) { errorMsg = e.message; }
+    finally { formingId = null; }
+  }
 
   onMount(async () => {
     if (!$session) { goto('/'); return; }
@@ -114,12 +129,9 @@
 
   function ghUrl(m) {
     const fn = m.full_name || '';
-    if (m.source === 'star') {
-      const owner = fn.split('/')[0] || '';
-      return owner ? `https://github.com/${owner}` : 'https://github.com';
-    }
     if (fn.includes('/')) return `https://github.com/${fn}`;
-    return `https://github.com/${m.repo}`;
+    const owner = $session?.github_user || '';
+    return owner ? `https://github.com/${owner}/${m.repo}` : `https://github.com/${m.repo}`;
   }
 
   function startRename(t) { editingId = t.id; editingValue = t.name; }
@@ -139,8 +151,8 @@
   <h1>Cluster</h1>
   <p class="sub">
     Your repos get clumped by the AI, each with a confidence score. Answer its
-    clarifying questions to settle the fuzzy boundaries. Promote a clump into a
-    real project from the <a href="/promote">Own</a> page once it looks right.
+    clarifying questions to settle the fuzzy boundaries, then form a clump into
+    a hub or review forks on the <a href="/promote">Own</a> page.
   </p>
 </div>
 
@@ -231,6 +243,11 @@
                 title="AI confidence in this clump's membership">
                 {conf(t.confidence).label}{t.confidence != null ? ` · ${Math.round(t.confidence * 100)}%` : ''}
               </span>
+              <button class="ghost sm" disabled={formingId === t.id}
+                title="Create this hub in plan.json and group its owned repos into it"
+                on:click={() => formHub(t)}>
+                {formingId === t.id ? 'Forming…' : '+ Form hub'}
+              </button>
             </header>
             {#if t.description}<p class="clump-desc">{t.description}</p>{/if}
             <div class="members">

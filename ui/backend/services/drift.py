@@ -165,13 +165,8 @@ class DriftScheduler:
 
     async def _interval(self) -> int:
         """Read the current interval from config.json. Default + floor enforced."""
-        import json
-        from pathlib import Path
-        p = Path.home() / ".git-suite" / "config.json"
-        try:
-            cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-        except (OSError, ValueError):
-            cfg = {}
+        from routers.config import _load
+        cfg = _load()
         secs = int(cfg.get("drift", {}).get("interval_seconds") or DEFAULT_INTERVAL_SECONDS)
         return max(secs, MIN_INTERVAL_SECONDS)
 

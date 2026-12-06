@@ -82,20 +82,8 @@ export const api = {
   },
   formHub: (session_id, body) =>
     req('POST', `/api/cluster/form/${session_id}`, body),
-  resetClusters: (session_id) =>
-    req('DELETE', `/api/cluster/${session_id}`),
-  importThemes: (session_id, text) =>
-    req('POST', `/api/cluster/${session_id}/import`, { text }),
-  mergeClusters: (session_id, a, b, new_name = null) =>
-    req('POST', `/api/cluster/${session_id}/merge`, { a, b, new_name }),
-  splitCluster: (session_id, cluster_id, members, new_name = null) =>
-    req('POST', `/api/cluster/${session_id}/split`, { cluster_id, members, new_name }),
-  moveMember: (session_id, repo, source, dest) =>
-    req('POST', `/api/cluster/${session_id}/move`, { repo, source, dest }),
   renameCluster: (session_id, cluster_id, name) =>
     req('POST', `/api/cluster/${session_id}/rename`, { cluster_id, name }),
-  deleteCluster: (session_id, cluster_id) =>
-    req('POST', `/api/cluster/${session_id}/delete`, { cluster_id }),
   answerThemes: (session_id, answers) =>
     req('POST', `/api/cluster/${session_id}/answer`, { answers }),
 
@@ -154,8 +142,6 @@ export const api = {
   // just returns the cached plan + checklist.
   absorbPlan: (session_id, body) =>
     req('POST', `/api/absorb/plan/${session_id}`, body),
-  getAbsorbPlan: (hub, repo, session_id) =>
-    req('GET', `/api/absorb/plan/${hub}/${repo}/${session_id}`),
 
   // Step 7: Wikidata-backed DAG for the Install page. The per-hub DAG
   // comes pre-embedded in the manifest's `dags[<hub>]` block; this convenience

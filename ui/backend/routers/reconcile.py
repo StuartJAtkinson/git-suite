@@ -116,6 +116,7 @@ async def reconcile(session_id: str):
             "aim": r.get("aim") or "",
             "url": r.get("url") or "",
             "visibility": r.get("visibility") or "",
+            "language": r.get("language") or "",
             "done": done.get(name),  # 'absorbed' | 'archived' | None
             # enriched signal (NULL on scans taken before enrichment)
             "stars": r.get("stars") or 0,
@@ -135,7 +136,7 @@ async def reconcile(session_id: str):
     # short name would collide; not worth a full_name index for Step 6. -------
     async for db in get_db():
         star_rows = await db.execute_fetchall(
-            "SELECT name, full_name, description, topics, url "
+            "SELECT name, full_name, description, topics, language, url "
             "FROM starred_repo"
         )
     live_names_lower = {n.lower() for n in live_names}
@@ -155,6 +156,7 @@ async def reconcile(session_id: str):
             "aim": s["description"] or "",
             "url": s["url"] or "",
             "visibility": "public",
+            "language": s["language"] or "",
             "done": None,
             "stars": 0,
             "is_fork": False,

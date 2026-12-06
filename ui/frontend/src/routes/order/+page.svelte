@@ -35,7 +35,6 @@
 
   // Per-row Suggest state
   let suggesting = null;    // repo name currently being asked
-  let suggestRationale = '';
   let suggestPropose = null; // {is_gather, is_analyse, is_display, rationale}
 
   // Per-row Suggest-features state (Step 5 — feature identify)
@@ -52,7 +51,7 @@
     try { hubs = await api.getHubs(); }
     catch (e) { error = e.message; }
     const fromQuery = $page.url.searchParams.get('hub');
-    if (fromQuery && hubs.includes(fromQuery)) await selectHub(fromQuery);
+    if (fromQuery && hubs.some((h) => h.name === fromQuery)) await selectHub(fromQuery);
   });
 
   async function selectHub(name) {
@@ -98,10 +97,9 @@
   }
 
   function reassignPositions() {
-    // Position 0 stays reserved for the hub repo (if present). Everything
-    // else gets 0..N-1 in current order so a save always lands a clean
-    // contiguous layout.
-    let p = 0;
+    // Position 0 stays reserved for the hub repo (if present). Absorbed
+    // repos get 1..N in current order so README rank badges start at #1.
+    let p = 1;
     for (const r of rows) {
       if (r.is_hub_repo) { r.position = 0; continue; }
       r.position = p++;
@@ -137,7 +135,7 @@
   // --- per-row Suggest -----------------------------------------------------
 
   async function suggestForRow(row) {
-    suggesting = row.repo; suggestRationale = ''; suggestPropose = null;
+    suggesting = row.repo; suggestPropose = null;
     try {
       const r = await api.suggestColumn($session.session_id, hub, row.repo);
       suggestPropose = r;
@@ -221,12 +219,6 @@
   }
 
   // --- filter --------------------------------------------------------------
-
-  $: filteredRows = (() => {
-    if (activeFilter === 'all') return rows;
-    const key = COL_FLAGS[activeFilter];
-    return rows.filter((r) => r[key]);
-  })();
 
   function isRowFilteredOut(row) {
     if (activeFilter === 'all') return false;
@@ -352,7 +344,7 @@
           {#if r.is_hub_repo}
             <span class="hub-badge" title="Hub repo — pinned to position 0">HUB</span>
           {:else}
-            <span class="pos">{r.position + 1}</span>
+            <span class="pos">{r.position > 0 ? r.position : i}</span>
             <div class="move-buttons">
               <button class="ghost xs" title="Move to top" on:click={() => move(i, 1)} disabled={i === 1}>⤒</button>
               <button class="ghost xs" title="Move up" on:click={() => move(i, i - 1)} disabled={i <= 1}>↑</button>

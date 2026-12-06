@@ -231,3 +231,27 @@ def test_set_note_invalidates_recommendation(temp_db, isolated_plan, monkeypatch
         assert r2["recommendation"]["signal"] == "notes"
 
     assert counter["n"] == 2    # one before, one after the note change
+
+
+def test_recommend_matches_full_name_distill_and_notes(temp_db, isolated_plan, monkeypatch):
+    """Real scans store repo_domain and repo_notes keyed by full_name ('owner/repo'),
+    while Triage queries /api/recommend/{sid}/{bare_name}."""
+    from fastapi.testclient import TestClient
+    from main import app
+
+    _add_session(temp_db)
+    _set_distill(temp_db, "tester/quivr", {"purpose": "RAG memory", "domain": "ai", "entities": ["rag"]})
+    _fake_llm(monkeypatch, {
+        "target_hub": "personal-ai-os",
+        "feature": "RAG memory",
+        "confidence": 0.85,
+        "rationale": "matches",
+    })
+
+    with TestClient(app) as c:
+        r1 = c.get("/api/recommend/s1/quivr").json()
+        assert r1["recommendation"]["signal"] == "distill"
+
+        c.post("/api/scan/notes/s1", json={"repo": "tester/quivr", "note": "custom note"})
+        r2 = c.get("/api/recommend/s1/quivr").json()
+        assert r2["recommendation"]["signal"] == "notes"

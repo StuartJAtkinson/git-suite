@@ -71,10 +71,14 @@ def reset() -> dict:
 def seed_from_clusters(payload: dict, floor: float = 0.85) -> dict:
     """Round-0 seed from a clustering payload (the shape `routers/cluster.py`
     produces): every cluster member -> proposed(slug) with the cluster's
-    confidence; every orphan -> unsettled. Replaces any prior ledger wholesale —
-    freezing previously-settled repos arrives with the delta model (step 2)."""
+    confidence; every orphan -> unsettled. Previously-settled repos stay
+    settled in their frozen clump."""
+    prior = load()
+    prior_statuses = prior.get("statuses") or {}
+    prior_clumps = prior.get("clumps") or {}
+
     ledger = _seed()
-    ledger["floor"] = floor
+    ledger["floor"] = prior.get("floor", floor)
 
     for c in payload.get("clusters") or []:
         slug = c.get("slug") or c.get("suggested_name") or "theme"
@@ -88,27 +92,89 @@ def seed_from_clusters(payload: dict, floor: float = 0.85) -> dict:
             key = m.get("full_name") or m.get("repo") or m.get("name") or ""
             if not key:
                 continue
-            ledger["statuses"][key] = {
-                "status": "proposed",
-                "clump": slug,
-                "confidence": conf,
-                "why": "",
-            }
+            prev = prior_statuses.get(key)
+            if prev and prev.get("status") == "settled":
+                fc = prev.get("clump")
+                if fc and fc not in ledger["clumps"] and fc in prior_clumps:
+                    ledger["clumps"][fc] = prior_clumps[fc]
+                ledger["statuses"][key] = prev
+            else:
+                ledger["statuses"][key] = {
+                    "status": "proposed",
+                    "clump": slug,
+                    "confidence": conf,
+                    "why": "",
+                }
 
     for o in payload.get("orphans_returned") or []:
         key = o.get("full_name") or o.get("repo") or o.get("name") or ""
         if key:
-            ledger["statuses"][key] = {
-                "status": "unsettled",
-                "clump": None,
-                "confidence": None,
-                "why": "",
-            }
+            prev = prior_statuses.get(key)
+            if prev and prev.get("status") == "settled":
+                fc = prev.get("clump")
+                if fc and fc not in ledger["clumps"] and fc in prior_clumps:
+                    ledger["clumps"][fc] = prior_clumps[fc]
+                ledger["statuses"][key] = prev
+            else:
+                ledger["statuses"][key] = {
+                    "status": "unsettled",
+                    "clump": None,
+                    "confidence": None,
+                    "why": "",
+                }
 
     ledger["round"] = payload.get("round") or 0
     ledger["answers"] = list(payload.get("answers") or [])
     save(ledger)
+    sync_clusters(payload, ledger)
     return ledger
+
+
+def sync_clusters(payload: dict, ledger: dict | None = None) -> dict:
+    """Project the ledger's clumps and repo placements back onto a saved
+    cluster_result payload so the Cluster page reflects MCP/delta edits."""
+    ledger = ledger or load()
+    clumps = ledger.get("clumps") or {}
+    statuses = ledger.get("statuses") or {}
+    if not clumps or not statuses or not payload.get("clusters"):
+        return payload
+
+    by_key: dict[str, dict] = {}
+    old_by_slug: dict[str, dict] = {}
+    for c in payload.get("clusters", []):
+        if c.get("slug"):
+            old_by_slug[c["slug"]] = c
+        for m in c.get("members", []):
+            k = m.get("full_name") or m.get("repo") or m.get("name") or ""
+            if k:
+                by_key[k] = m
+    for o in payload.get("orphans_returned", []):
+        k = o.get("full_name") or o.get("repo") or o.get("name") or ""
+        if k:
+            by_key[k] = o
+
+    new_clusters = []
+    for slug, meta in clumps.items():
+        members = [by_key[k] for k in members_of(ledger, slug) if k in by_key]
+        if not members:
+            continue
+        prev = old_by_slug.get(slug, {})
+        new_clusters.append({
+            **prev,
+            "slug": slug,
+            "suggested_name": meta.get("name", slug),
+            "suggested_description": meta.get("description", prev.get("suggested_description", "")),
+            "confidence": meta.get("confidence"),
+            "members": members,
+            "size": len(members),
+        })
+    orphans = [by_key[k] for k, s in statuses.items()
+               if not s.get("clump") and k in by_key]
+    payload["clusters"] = new_clusters
+    payload["k"] = len(new_clusters)
+    payload["orphans_returned"] = orphans
+    payload["orphan_count"] = len(orphans)
+    return payload
 
 
 def summary(ledger: dict | None = None) -> dict:

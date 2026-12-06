@@ -92,39 +92,14 @@ async def init_db() -> None:
 
             -- Last computed clustering per session (the full propose() payload
             -- as JSON). Lets /cluster return the saved result instead of
-            -- re-embedding on every tab load, and lets Scan show each repo's
-            -- cluster assignment. Recompute overwrites the row.
+            -- re-running the LLM on every tab load, and lets Scan show each
+            -- repo's cluster assignment. Recompute overwrites the row.
             CREATE TABLE IF NOT EXISTS cluster_result (
                 session_id TEXT PRIMARY KEY,
                 threshold  REAL,
                 source     TEXT,
                 result     TEXT NOT NULL,   -- JSON: full propose() payload
                 created_at TEXT DEFAULT (datetime('now'))
-            );
-
-            -- Cached embedding vectors, keyed by model+text hash.
-            CREATE TABLE IF NOT EXISTS embedding (
-                key        TEXT PRIMARY KEY,   -- sha256(model + text)
-                model      TEXT NOT NULL,
-                vector     TEXT NOT NULL,      -- JSON array of floats
-                created_at TEXT DEFAULT (datetime('now'))
-            );
-
-            -- Snapshot of the user's owned FORKED repos (refreshed on demand).
-            -- Forks are a first-class cluster input: they cluster alongside
-            -- owned repos and stars in services/cluster.build_clusters_mixed.
-            CREATE TABLE IF NOT EXISTS fork (
-                full_name  TEXT PRIMARY KEY,   -- owner/name
-                name       TEXT NOT NULL,
-                owner      TEXT NOT NULL,
-                description TEXT,
-                topics     TEXT,               -- JSON array of strings
-                language   TEXT,
-                parent_full_name TEXT,         -- what it was forked from
-                pushed_at  TEXT,
-                archived   INTEGER,            -- 0/1
-                url        TEXT,
-                fetched_at TEXT DEFAULT (datetime('now'))
             );
 
             -- Per-hub order + column classification + compat tags + annotations.

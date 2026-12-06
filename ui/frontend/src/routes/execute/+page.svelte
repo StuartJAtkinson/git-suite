@@ -149,17 +149,6 @@
     } catch (e) { errorMsg = e.message; } finally { absorbBusy = ''; }
   }
 
-  async function fetchAbsorbPlan(hub, repo) {
-    const key = `${hub}/${repo}`;
-    absorbBusy = key;
-    try {
-      const plan = await api.getAbsorbPlan(hub, repo, $session.session_id);
-      absorbPlanByRepo = { ...absorbPlanByRepo, [key]: plan };
-      absorbOpen = key;
-    } catch { /* not cached yet — leave closed */ }
-    finally { absorbBusy = ''; }
-  }
-
   // hub lifecycle
   let hubBusy = '';
   async function hubAction(hub, action) {

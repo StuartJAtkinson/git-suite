@@ -135,6 +135,22 @@ async def _store(items: list[tuple[str, dict, str]]) -> None:
 
 
 # ── public API ──────────────────────────────────────────────────────────────
+async def get_record(repo: str) -> dict:
+    """purpose/entities/domain for one repo from the distill cache (matches bare
+    name or owner/name), or empty strings/list if it has never been distilled."""
+    async for db in get_db():
+        rows = await db.execute_fetchall(
+            "SELECT record FROM repo_domain WHERE repo = ? OR repo LIKE '%/' || ?",
+            (repo, repo),
+        )
+    if not rows or not rows[0]["record"]:
+        return {"purpose": "", "entities": [], "domain": ""}
+    try:
+        return json.loads(rows[0]["record"])
+    except Exception:
+        return {"purpose": "", "entities": [], "domain": ""}
+
+
 async def uncached(repos: list[dict]) -> list[dict]:
     """The repos whose distilled record isn't cached for the current src+prompt
     (i.e. the ones a batch still needs to do). Order preserved."""

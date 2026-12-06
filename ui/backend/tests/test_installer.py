@@ -74,6 +74,15 @@ def test_build_dag_emits_edges_and_toposort_when_hub_is_absorbed_by_another(isol
     assert dag["install_order"][-1] == "top-hub"
 
 
+def test_build_dag_handles_cycle_without_type_error(isolated_plan):
+    isolated_plan.clear()
+    _seed_hub_with_absorbs(isolated_plan, "hub-a", ["hub-b"])
+    _seed_hub_with_absorbs(isolated_plan, "hub-b", ["hub-a"])
+
+    dag = _build_dag()
+    assert dag["install_order"] == ["hub-a", "hub-b"]
+
+
 # -- route tests via TestClient (auth flows through session DB) ------------
 
 
@@ -106,6 +115,19 @@ def test_installer_text_is_human_readable(temp_db, isolated_plan):
         assert "1. map-suite" in body
         assert "tilemaker" in body
         assert "# git-suite emits this" in body  # explicit hand-off note
+
+
+def test_installer_text_lists_prerequisites_in_after_clause(temp_db, isolated_plan):
+    db_path = database.DB_PATH
+    _session_in_db(db_path)
+    isolated_plan.clear()
+    _seed_hub_with_absorbs(isolated_plan, "sub-hub", ["child-a"])
+    _seed_hub_with_absorbs(isolated_plan, "top-hub", ["sub-hub"])
+
+    with _client(temp_db, isolated_plan) as c:
+        body = c.get("/api/install/s1/text").text
+        assert "1. sub-hub\n" in body
+        assert "2. top-hub   (after: sub-hub)" in body
 
 
 def test_installer_compose_emits_yaml_hand_off(temp_db, isolated_plan):

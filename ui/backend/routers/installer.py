@@ -37,7 +37,13 @@ router = APIRouter()
 # -- DAG construction ------------------------------------------------------
 
 
-def _hub_node(hub_name: str, hub: dict) -> dict:
+def _repo_url(repo: str, owner: str = "") -> str:
+    if "/" in repo or not owner:
+        return f"https://github.com/{repo}"
+    return f"https://github.com/{owner}/{repo}"
+
+
+def _hub_node(hub_name: str, hub: dict, owner: str = "") -> dict:
     """A hub as a DAG node: its own repo (when the hub IS a repo) plus
     the absorbed repos it groups. Description / boundary are surfaced so
     a downstream installer can decide what optional tools belong here."""
@@ -46,19 +52,13 @@ def _hub_node(hub_name: str, hub: dict) -> dict:
         "description": hub.get("description", "") or "",
         "boundary": hub.get("boundary", "") or "",
         "priority": hub.get("priority"),
-        "url": f"https://github.com/{hub_name}" if "/" not in hub_name else f"https://github.com/{hub_name}",
+        "url": _repo_url(hub_name, owner),
         "absorbs": list(hub.get("absorbs", []) or []),
         "wikidata_id": hub.get("wikidata_id"),  # Step 7
     }
 
 
-def _repo_url(repo: str) -> str:
-    if "/" in repo:
-        return f"https://github.com/{repo}"
-    return f"https://github.com/{repo}"
-
-
-def _build_dag_sync() -> tuple[list[dict], list[dict], list[str]]:
+def _build_dag_sync(owner: str = "") -> tuple[list[dict], list[dict], list[str]]:
     """The sync inner part: nodes/edges/install_order. The async wrapper
     adds the Wikidata DAGs (Step 7)."""
     plan = plan_store.get_plan()
@@ -71,7 +71,7 @@ def _build_dag_sync() -> tuple[list[dict], list[dict], list[str]]:
         pr = meta.get("priority")
         return (0, pr) if isinstance(pr, int) else (1, 0), nh[0].lower()
 
-    nodes: list[dict] = [_hub_node(n, m) for n, m in sorted(hubs.items(), key=_sort_key)]
+    nodes: list[dict] = [_hub_node(n, m, owner) for n, m in sorted(hubs.items(), key=_sort_key)]
 
     # Edges only when one hub's name is itself an absorbed repo of another.
     # Edge {from: prerequisite, to: dependent}: hub `to` is installed after
@@ -98,7 +98,7 @@ def _build_dag_sync() -> tuple[list[dict], list[dict], list[str]]:
         installed.add(name)
         install_order.append(name)
 
-    leftover = sorted(n for n in nodes if n["name"] not in installed)
+    leftover = sorted(n["name"] for n in nodes if n["name"] not in installed)
     if leftover:
         log.warning("installer: cycle detected among hubs %s — appending tail", leftover)
         install_order.extend(leftover)
@@ -106,10 +106,10 @@ def _build_dag_sync() -> tuple[list[dict], list[dict], list[str]]:
     return nodes, edges, install_order
 
 
-def _build_dag() -> dict:
+def _build_dag(owner: str = "") -> dict:
     """Sync public entry point — preserves the old dict shape for callers
     (notably the existing tests) that don't need the async Wikidata DAGs."""
-    nodes, edges, install_order = _build_dag_sync()
+    nodes, edges, install_order = _build_dag_sync(owner)
     return {
         "nodes": nodes,
         "edges": edges,
@@ -119,11 +119,11 @@ def _build_dag() -> dict:
     }
 
 
-async def _build_full_dag() -> dict:
+async def _build_full_dag(owner: str = "") -> dict:
     """The full manifest: nodes + edges + install_order + Step 7 DAGs."""
     plan = plan_store.get_plan()
     hubs = plan.get("hubs", {})
-    nodes, edges, install_order = _build_dag_sync()
+    nodes, edges, install_order = _build_dag_sync(owner)
     if hubs:
         dags = await asyncio.gather(*[_build_hub_dag(n, m) for n, m in hubs.items()])
         dag_by_hub = dict(zip(hubs.keys(), dags))
@@ -147,16 +147,16 @@ async def installer_manifest(session_id: str):
     """JSON manifest — the machine-readable install plan. Designed to be
     fetched by a downstream hub-standards agent, or saved by the user,
     never acted upon by git-suite directly."""
-    await require_session(session_id)
-    return await _build_full_dag()
+    sess = await require_session(session_id)
+    return await _build_full_dag(sess["github_user"])
 
 
 @router.get("/install/{session_id}/text")
 async def installer_text_route(session_id: str):
     """A human-readable install order, suitable for saving as a checklist
     or pasting into a hub-standards runbook."""
-    await require_session(session_id)
-    dag = await _build_full_dag()
+    sess = await require_session(session_id)
+    dag = await _build_full_dag(sess["github_user"])
     lines: list[str] = []
     lines.append("# git-suite install plan")
     lines.append(f"# generated {dag['generated_at']} — version {dag['version']}")
@@ -169,7 +169,7 @@ async def installer_text_route(session_id: str):
     lines.append("## Install order (topologically sorted)")
     for i, name in enumerate(dag["install_order"], 1):
         node = next(n for n in dag["nodes"] if n["name"] == name)
-        deps = sorted(set(e["to"] for e in dag["edges"] if e["from"] == name))
+        deps = sorted(set(e["from"] for e in dag["edges"] if e["to"] == name))
         suffix = f"   (after: {', '.join(deps)})" if deps else ""
         lines.append(f"{i:3d}. {name}{suffix}")
         if node["description"]:
@@ -195,8 +195,9 @@ async def installer_compose(session_id: str):
     entry is a hub + its absorbed repos as comment-documented volume
     mounts. The user (or a downstream agent) decides whether to actually
     run the file."""
-    await require_session(session_id)
-    dag = await _build_full_dag()
+    sess = await require_session(session_id)
+    owner = sess["github_user"]
+    dag = await _build_full_dag(owner)
     out: list[str] = ["# Hand-off only — git-suite did not write this file to disk.",
                       "# Generated by POST/GET /api/install/compose. Verify before applying.",
                       ""]
@@ -215,7 +216,7 @@ async def installer_compose(session_id: str):
         out.append("    # volumes:")
         if node["absorbs"]:
             for r in node["absorbs"]:
-                out.append(f"      # - ./{r}    # {_repo_url(r)}")
+                out.append(f"      # - ./{r}    # {_repo_url(r, owner)}")
         else:
             out.append("      # (no absorbed members)")
         out.append("")

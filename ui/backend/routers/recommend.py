@@ -27,7 +27,7 @@ from pydantic import BaseModel
 import plan_store
 from database import get_db
 from routers.auth import require_session
-from services import llm
+from services import distill as distill_svc, llm
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -46,26 +46,11 @@ RECOMMEND_SYSTEM = (
 
 # --- helpers ---------------------------------------------------------------
 
-async def _distilled_record(repo: str) -> dict:
-    """purpose/entities/domain for one repo from the distill cache, or empty
-    strings/list if it's never been distilled. Mirrors the helper in
-    routers/order.py — kept private+local rather than cross-imported."""
-    async for db in get_db():
-        rows = await db.execute_fetchall(
-            "SELECT record FROM repo_domain WHERE repo = ?", (repo,))
-    if not rows or not rows[0]["record"]:
-        return {"purpose": "", "entities": [], "domain": ""}
-    try:
-        return json.loads(rows[0]["record"])
-    except Exception:
-        return {"purpose": "", "entities": [], "domain": ""}
-
-
 async def _note_for(session_id: str, repo: str) -> str:
     async for db in get_db():
         rows = await db.execute_fetchall(
-            "SELECT note FROM repo_notes WHERE session_id = ? AND repo = ?",
-            (session_id, repo),
+            "SELECT note FROM repo_notes WHERE session_id = ? AND (repo = ? OR repo LIKE '%/' || ?)",
+            (session_id, repo, repo),
         )
     return (rows[0]["note"] or "") if rows else ""
 
@@ -97,7 +82,7 @@ async def _compute(session_id: str, repo: str) -> dict | None:
     """One LLM call. Returns the recommendation dict or None on no-signal /
     hallucination. Does NOT persist — the caller does."""
     note = await _note_for(session_id, repo)
-    distill = await _distilled_record(repo)
+    distill = await distill_svc.get_record(repo)
 
     if not note and not distill.get("purpose"):
         return None

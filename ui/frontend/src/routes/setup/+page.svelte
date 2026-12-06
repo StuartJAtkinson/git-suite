@@ -3,23 +3,6 @@
   import { api } from '$lib/api';
   import { session } from '$lib/stores';
 
-  const LLM_PROVIDERS = {
-    anthropic: "Anthropic", openai: "OpenAI", openrouter: "OpenRouter",
-    deepseek: "DeepSeek", xai: "xAI", minimax: "MiniMax", ollama: "Ollama",
-  };
-
-  const LLM_DEFAULT_MODELS = {
-    anthropic: "claude-sonnet-4-6", openai: "gpt-4o",
-    openrouter: "anthropic/claude-sonnet-4-6", deepseek: "deepseek-chat",
-    xai: "grok-beta", minimax: "abab6.5-chat", ollama: "qwen3:8b",
-  };
-
-  function obfuscate(key) {
-    if (!key) return '';
-    if (key.length < 12) return '••••••••';
-    return key.slice(0, 10) + '…' + key.slice(-4);
-  }
-
   let config = {};
   let providers = [];      // registry metadata from /api/config/providers
   let loading = true;
@@ -34,23 +17,16 @@
 
   // --- GitHub connection (merged from the old standalone login page) ---
   let ghToken = '';
-  let tokenSource = '';
   let ghError = '';
-  let loadingToken = false;
   let connecting = false;
 
   async function fetchGhToken() {
-    loadingToken = true;
     ghError = '';
     try {
       const res = await api.getGhToken();
       ghToken = res.token;
-      tokenSource = res.source;
     } catch (e) {
       ghError = e.message;
-      tokenSource = '';
-    } finally {
-      loadingToken = false;
     }
   }
 
@@ -71,8 +47,6 @@
   function disconnect() {
     session.set(null);
   }
-
-  const SOURCE_LABEL = { env: 'from GH_TOKEN / Infisical', 'gh-cli': 'from gh CLI' };
   // ---------------------------------------------------------------------
 
   onMount(async () => {
@@ -92,7 +66,6 @@
     for (const p of Object.keys(k)) {
       if (k[p] || meta[p]?.needs_key === false) fetchModels(p);
     }
-    if (embedProvider) fetchEmbedModels();
   });
 
   // Adding a provider registers an (empty) key so its form renders — you then
@@ -143,25 +116,6 @@
     if (v || meta[p]?.needs_key === false) fetchModels(p);
   }
 
-  let embedModels = [];
-  let embedBusy = false;
-  let embedErr = '';
-
-  async function fetchEmbedModels(p = embedProvider) {
-    if (!p) { embedModels = []; return; }
-    embedBusy = true;
-    embedErr = '';
-    try {
-      const res = await api.listModels(p, (config.llm_keys || {})[p] || '', 'embedding');
-      embedModels = res.models;
-      if (!res.models.length) embedErr = 'Provider reported no embedding models';
-    } catch (e) {
-      embedModels = [];
-      embedErr = e.message;
-    } finally {
-      embedBusy = false;
-    }
-  }
   function movePriority(p, dir) {
     // Start from the order the user actually sees, so the first reorder
     // works even before llm_priority_order has ever been saved.
@@ -180,24 +134,8 @@
     finally { saving = false; }
   }
 
-  const EMBED_DEFAULTS = { ollama: 'nomic-embed-text', openai: 'text-embedding-3-small' };
-  $: embedProvider = Object.keys(config.embedding_models || {})[0] || '';
-  $: embedModel = (config.embedding_models || {})[embedProvider] || '';
-  function setEmbedProvider(p) {
-    config = { ...config, embedding_models: p ? { [p]: EMBED_DEFAULTS[p] || '' } : {} };
-    saved = false;
-    embedModels = [];
-    embedErr = '';
-    if (p) fetchEmbedModels(p);
-  }
-  function setEmbedModel(m) {
-    if (!embedProvider) return;
-    config = { ...config, embedding_models: { [embedProvider]: m } };
-    saved = false;
-  }
-
   $: meta = Object.fromEntries(providers.map(p => [p.id, p]));
-  $: allIds = providers.length ? providers.map(p => p.id) : Object.keys(LLM_PROVIDERS);
+  $: allIds = providers.map(p => p.id);
   $: llmKeys = config.llm_keys || {};
   $: llmModels = config.llm_models || {};
   // "added" = registered in the form (key may still be empty) — NOT "has a key".
@@ -205,11 +143,6 @@
        ...Object.keys(llmKeys),
        ...(config.llm_priority_order || []),
      ])).filter(p => allIds.includes(p));
-  // EVERY added provider renders, ordered by llm_priority_order when known,
-  // then (unorded ones) by registry order. The old code drew the list from
-  // llm_priority_order ALONE, so any provider with a key but not in the saved
-  // order silently vanished from the page (neither a config box nor a "+ Add"
-  // button) — the "providers keep disappearing / not all showing" bug.
   $: orderedConfigured = (() => {
     const idx = new Map((config.llm_priority_order || []).map((p, i) => [p, i]));
     return [...added].sort((a, b) => {
@@ -220,8 +153,8 @@
     });
   })();
   $: unconfigured = allIds.filter(p => !added.includes(p));
-  const dispName = (p) => (meta[p]?.display_name) || LLM_PROVIDERS[p] || p;
-  const defModel = (p) => (meta[p]?.default_model) || LLM_DEFAULT_MODELS[p] || '';
+  const dispName = (p) => (meta[p]?.display_name) || p;
+  const defModel = (p) => (meta[p]?.default_model) || '';
 </script>
 
 <div class="page-header">
@@ -347,56 +280,6 @@
           {/each}
         </div>
       </div>
-      {/if}
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">Embeddings (provider config)</h3>
-      <p class="hint">Retained as a config surface only; no current stage consumes vectors (Cluster groups via the LLM).</p>
-      {#if llmStatus?.embeddings}
-        <div class="status-box" class:warn={!llmStatus.embeddings.configured}>
-          {#if llmStatus.embeddings.configured}
-            Active: {#each llmStatus.embeddings.chain as c}<span class="chain-item">{c.provider} <span class="chain-model">{c.model}</span></span>{/each}
-          {:else}
-            Not configured — no embedding provider set.
-          {/if}
-        </div>
-      {/if}
-      <div class="field-row">
-        <span class="field-label">Provider</span>
-        <select class="field-input" value={embedProvider} on:change={e => setEmbedProvider(e.target.value)}>
-          <option value="">Off (keyword)</option>
-          <option value="ollama">Ollama (local)</option>
-          <option value="openai">OpenAI</option>
-        </select>
-      </div>
-      {#if embedProvider}
-        <div class="field-row">
-          <span class="field-label">Model</span>
-          {#if embedModels.length}
-            <select class="field-input" value={embedModel}
-              on:change={e => setEmbedModel(e.target.value)}>
-              {#if embedModel && !embedModels.includes(embedModel)}
-                <option value={embedModel}>{embedModel} (saved)</option>
-              {/if}
-              {#each embedModels as m}<option value={m}>{m}</option>{/each}
-            </select>
-          {:else}
-            <input class="field-input" value={embedModel}
-              on:change={e => setEmbedModel(e.target.value)}
-              placeholder={EMBED_DEFAULTS[embedProvider]} />
-          {/if}
-          <button class="btn-add" title="Fetch embedding models from the provider"
-            disabled={embedBusy} on:click={() => fetchEmbedModels()}>
-            {embedBusy ? '…' : '↻'}
-          </button>
-        </div>
-        {#if embedErr}
-          <p class="hint" style="color:#b45309; margin:0.2rem 0 0">{embedErr} — type a model name manually.</p>
-        {/if}
-        {#if embedProvider === 'openai' && !llmKeys.openai}
-          <p class="hint" style="color:#b45309">Add an OpenAI key above for embeddings to work.</p>
-        {/if}
       {/if}
     </div>
   </div>

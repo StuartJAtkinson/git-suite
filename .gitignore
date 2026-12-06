@@ -40,6 +40,7 @@ build_prompts.py
 *.local
 
 # Runtime state — never commit
+.atelier-dev.log
 ui/backend/state.db
 ui/backend/logs/
 
