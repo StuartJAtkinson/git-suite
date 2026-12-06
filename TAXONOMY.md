@@ -837,20 +837,23 @@ pipelines, carrying the email/document/web-automation side.
 Manual promotion, per [[hubs-emerge-not-seeded]]: a leader is an owned, atelier-driven
 repo that neighbouring repos in its leaf get feature-absorbed into. Leaves with no
 owned project stay leaderless. All 101 public forks were resolved in the 2026-12-06
-clean-edge pass (4 detached to private owned repos: `timelinize`, `EldenRingMap`,
-`rood-boi`, `rood-reverse`; 9 minor patches rescued locally; 29 unstarred upstreams
-starred; 101 public forks staged for deletion), and all 8 `2026-05-25` empty stubs
-(`work-hub`, `homelab-core`, `map-suite`, `code-suite`, `game-hub`, `media-hub`,
-`ontology-align`, `personal-ai-os`) were folded into their real Atelier leaders and deleted.
+clean-edge pass (13 detached to private owned repos — 4 with custom work: `timelinize`,
+`EldenRingMap`, `rood-boi`, `rood-reverse`, plus 9 mirrors of archived upstreams:
+`bloop`, `BlossomsPokemonGoManager`, `crewAI-examples`, `FreshView`, `headless-recorder`,
+`Pokedex-RL`, `PokeManager`, `portia`, `XIVSlothCombo`; 9 minor patches rescued locally;
+29 unstarred upstreams starred; all 101 public forks staged for deletion), and all 8
+`2026-05-25` empty stubs (`work-hub`, `homelab-core`, `map-suite`, `code-suite`,
+`game-hub`, `media-hub`, `ontology-align`, `personal-ai-os`) were folded into their
+real Atelier leaders and deleted.
 
 | Hub | Leader | Satellites (owned) | Absorb candidates (starred third-party) |
 |---|---|---|---|
 | Database | sql-schema-miner | neo4J-SQL-Graphs | SchemaCrawler · *sql_schema_visualizer* · cloudbeaver · bytebase |
 | Homelab | homelab-designer | homelab-discovery · homelab-kvm | awesome-selfhosted · *homelab-mcp* · ProxmoxVE · Deployrr · Infisical · winutil · linutil |
 | Work & Ticket Mgmt | guided-tickets | JiraApp · ZohoAPI · Sagex3-Script-Parser | atlassian-api/atlassian-python-api · MayankPandey01/Jira-Lens · twentyhq/twenty |
-| Ingestion *(rung 6, Data Input)* | multitudes | socialMediaArchiver · dnd-session-recorder · discord-transcriber · YouTubeCommunityPosts · YouTubeExtension · STTScrape | ActivityWatch/aw-import-ical · clopso/tweetext · taspinar/twitterscraper · alabarga/linkedin-api |
-| Code & Build Tooling | git-suite | DoIHaveEverything · UsefulCodeToMakeGists | astralapp/astral · asottile/all-repos · BloopAI/bloop · league1991/CodeAtlasVsix |
-| Ai — agent runtime | Atelier-Harness | *ask-ai* | Aider-AI/aider · OpenDevin/OpenDevin · coleam00/Archon · crewAIInc/crewAI-examples |
+| Ingestion *(rung 6, Data Input)* | multitudes | socialMediaArchiver · dnd-session-recorder · discord-transcriber · YouTubeCommunityPosts · YouTubeExtension · STTScrape · portia · headless-recorder · FreshView | ActivityWatch/aw-import-ical · clopso/tweetext · taspinar/twitterscraper · alabarga/linkedin-api |
+| Code & Build Tooling | git-suite | DoIHaveEverything · UsefulCodeToMakeGists · bloop | astralapp/astral · asottile/all-repos · league1991/CodeAtlasVsix |
+| Ai — agent runtime | Atelier-Harness | crewAI-examples · *ask-ai* | Aider-AI/aider · OpenDevin/OpenDevin · coleam00/Archon |
 | Ai & Ontology — personal graph | Atelier-Synthesis | Multi-agent-DataAnalysis · EMailParseAI · LangFlowProject · Ontologies | The-Vibe-Company/quivr · CommonCoreOntology/CommonCoreOntologies · ukparliament/ontologies · *sparql.anything* · BFO-ontology/IAO |
 | Ontology — entity resolution | ontology-marvel | — | boogheta/Marvel · emreparker/marvel-comics · GrandComicsDatabase |
 | Spatial & Temporal Ontology | place-time | — | nkarasiak/qgis-mcp · onthegomap/planetiler · trollius/OSM2World · StrandedKitty/streets-gl · openindoor6 · Azgaar/Fantasy-Map-Generator |
@@ -865,9 +868,9 @@ starred; 101 public forks staged for deletion), and all 8 `2026-05-25` empty stu
 | Video | video-autoeditor | ClipsReview · VTuberLIVE | OpenNewsLabs/autoEdit_2 · 169/intelli-video |
 | Games — TTRPG | foundry-vtt-ddb-bridge | dnd-superGroup · foundry-mcp-bridge · foundryvtt-session-scheduler · swipe-vtt · media-optimizer · dnd-aFirstStep · dnd-aMagaAdventure · ddb-importer · crlngn-ddb-bridge · monks-active-tiles · lib-wrapper · socketlib · midi-qol · dae | The-RavenKing/Chronicle-Keeper · Beyond20 · fvtt-campaign-builder · open5e · mikemol/donjonrp · Azgaar/Armoria |
 | Games — library | playnite-distill | SteamScrape | JosefNemec/Playnite · Depressurizer/Depressurizer · SteamGridDB/SGDBoop · dragoonDorise/EmuDeck · airscripts/awesome-steam-deck *(+ HowLongToBeat completion sync)* |
-| Games — info & wiki | game-across-the-obelisk | game-eversiege · game-sinsOfASolarEmpire · game-dungeonQuest · gwSkills · d4buildsAPI · FFXIVAPI · FFXIV-Scraping · BOTW-Recipes · ZeldaRecipes | MrCheeze/botw-tools · PathOfBuildingCommunity/PathOfBuilding · Lothrik/diablo4-build-calc · WoWAnalyzer/WoWAnalyzer · Marlamin/wow.tools.local · karashiiro/xiv-resources · stefanuros/ror2-item-cheat-sheet · PokeAPI/pokeapi |
+| Games — info & wiki | game-across-the-obelisk | game-eversiege · game-sinsOfASolarEmpire · game-dungeonQuest · gwSkills · d4buildsAPI · FFXIVAPI · FFXIV-Scraping · BOTW-Recipes · ZeldaRecipes · Pokedex-RL · PokeManager · BlossomsPokemonGoManager | MrCheeze/botw-tools · PathOfBuildingCommunity/PathOfBuilding · Lothrik/diablo4-build-calc · WoWAnalyzer/WoWAnalyzer · Marlamin/wow.tools.local · karashiiro/xiv-resources · stefanuros/ror2-item-cheat-sheet · PokeAPI/pokeapi |
 | Games — checklists | game-baldurs-gate-3 | EldenRingMap · FFXIVQuestMap | dunajevs/GoDex · V1P3R-FMG/free-map-genie · olivi-eh/xivtodo · RainingChain/PkCompletionist · joric/maps *(+ HowLongToBeat / savefile / API auto-tick)* |
-| Games — mods & runtime | d4lf-personal | wow-sja-addon · FFXIVPlugin · rood-boi · rood-reverse | Critical-Impact/InventoryTools · Nik-Potokar/XIVSlothCombo · NotAdam/Lumina · josh-perry/Tetra-Master-Clone · WowUp/WowUp · una-xiv/umbra · Albeoris/Memoria · DFHack/dfhack · Dwarf-Therapist/Dwarf-Therapist · noxifoxi/SoulsSpeedruns-Save-Organizer · omgftw/DarkSoulsSaveManager · OpenMW/openmw |
+| Games — mods & runtime | d4lf-personal | wow-sja-addon · FFXIVPlugin · XIVSlothCombo · rood-boi · rood-reverse | Critical-Impact/InventoryTools · NotAdam/Lumina · josh-perry/Tetra-Master-Clone · WowUp/WowUp · una-xiv/umbra · Albeoris/Memoria · DFHack/dfhack · Dwarf-Therapist/Dwarf-Therapist · noxifoxi/SoulsSpeedruns-Save-Organizer · omgftw/DarkSoulsSaveManager · OpenMW/openmw |
 | Games — collectibles | tcg-collection-planner | — | jessejputnam/card-collector · MagicTheGathering/mtg-sdk-python |
 
 Cross-hub feature flows (not membership):
