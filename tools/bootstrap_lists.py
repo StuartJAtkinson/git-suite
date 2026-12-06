@@ -264,7 +264,6 @@ LISTS: list[dict[str, Any]] = [
         ),
         "members": [
             "StuartJAtkinson/sql-schema-miner",
-            "StuartJAtkinson/neo4J-SQL-Graphs",
             "SchemaCrawler/SchemaCrawler",
             "dbeaver/cloudbeaver",
             "bytebase/bytebase",
@@ -281,8 +280,6 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/homelab-designer",
             "awesome-selfhosted/awesome-selfhosted",
-            "StuartJAtkinson/homelab-discovery",
-            "StuartJAtkinson/homelab-kvm",
             "StuartJAtkinson/homelab-mcp",
             "community-scripts/ProxmoxVE",
             "SimpleHomelab/Deployrr",
@@ -296,9 +293,6 @@ LISTS: list[dict[str, Any]] = [
         ),
         "members": [
             "StuartJAtkinson/guided-tickets",
-            "StuartJAtkinson/JiraApp",
-            "StuartJAtkinson/ZohoAPI",
-            "StuartJAtkinson/Sagex3-Script-Parser",
             "atlassian-api/atlassian-python-api",
             "MayankPandey01/Jira-Lens",
             "StuartJAtkinson/EMailParseAI",
@@ -316,7 +310,6 @@ LISTS: list[dict[str, Any]] = [
             "StuartJAtkinson/dnd-session-recorder",
             "StuartJAtkinson/discord-transcriber",
             "ActivityWatch/aw-import-ical",
-            "StuartJAtkinson/YouTubeCommunityPosts",
             "StuartJAtkinson/portia",
             "StuartJAtkinson/headless-recorder",
             "StuartJAtkinson/FreshView",
@@ -333,7 +326,7 @@ LISTS: list[dict[str, Any]] = [
         ),
         "members": [
             "StuartJAtkinson/git-suite",
-            "StuartJAtkinson/DoIHaveEverything",
+            "StuartJAtkinson/UsefulCodeToMakeGists",
             "StuartJAtkinson/bloop",
             "astralapp/astral",
             "asottile/all-repos",
@@ -381,7 +374,6 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/place-time",
             "StuartJAtkinson/map-merch",
-            "StuartJAtkinson/EXIF-SpaceTime",
             "StrandedKitty/streets-gl",
             "gboeing/osmnx",
             "keplergl/kepler.gl",
@@ -396,7 +388,6 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/chemeter-data",
             "StuartJAtkinson/map-merch",
-            "StuartJAtkinson/ZohoAPI",
             "twentyhq/twenty",
         ],
     },
@@ -409,7 +400,6 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/organised-commons",
             "StuartJAtkinson/canvassing-planner",
-            "StuartJAtkinson/UKPoliticsData",
             "StuartJAtkinson/democracy-watcher",
             "co-cddo/federated-api-model",
         ],
@@ -461,9 +451,7 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/foundry-vtt-ddb-bridge",
             "StuartJAtkinson/dnd-session-recorder",
-            "StuartJAtkinson/dnd-superGroup",
             "StuartJAtkinson/foundry-mcp-bridge",
-            "StuartJAtkinson/foundryvtt-session-scheduler",
             "StuartJAtkinson/swipe-vtt",
             "StuartJAtkinson/media-optimizer",
             "StuartJAtkinson/dnd-aFirstStep",
@@ -497,8 +485,6 @@ LISTS: list[dict[str, Any]] = [
             "StuartJAtkinson/game-across-the-obelisk",
             "StuartJAtkinson/game-eversiege",
             "StuartJAtkinson/gwSkills",
-            "StuartJAtkinson/d4buildsAPI",
-            "StuartJAtkinson/FFXIVAPI",
             "StuartJAtkinson/FFXIV-Scraping",
             "StuartJAtkinson/BOTW-Recipes",
             "StuartJAtkinson/ZeldaRecipes",
@@ -523,7 +509,6 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/game-baldurs-gate-3",
             "StuartJAtkinson/EldenRingMap",
-            "StuartJAtkinson/FFXIVQuestMap",
             "dunajevs/GoDex",
             "V1P3R-FMG/free-map-genie",
             "olivi-eh/xivtodo",
