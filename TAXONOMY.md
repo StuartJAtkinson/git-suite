@@ -3,6 +3,17 @@
 Working state of the theme/category ontology. Supersedes the flat 32-category
 list in `category_dividers.html` as it gets walked theme by theme.
 
+**Status 2026-12-06:** Full tree closed across all 6 rungs (`807` live repos =
+`70` owned + `737` starred; `38` settled leaves in `~/.git-suite/grouping.json`,
+`0` unsettled/proposed; synced onto `28` GitHub User Lists via
+`tools/bootstrap_lists.py`). Rungs 5 (Data & Content) and 6 (Data Input) walked
+by hand: residue/packaging buckets (`curated-link-lists`, `browser-extensions`,
+`misc-unsorted`, `music-and-audio`, `procedural-world-generation`,
+`data-pipelines-and-analytics`) dissolved by function/subject; AI split into
+**Agents, Harnesses & RAG** vs **Models, ML & Local Serving** + **3D, Vision &
+Photogrammetry**; Open Question 16 resolved (**Data Systems & Visualisation**
+holds unified at 28 members); **Education & Reference** earned in Rung 5.
+
 **Status 2026-11-21:** Single Computer rung closed — the single-node,
 bare-metal material is done. The nine open calls are answered: the Access rung
 was **split** — Monitoring now sits in a new **Rung 3 — Observability &
@@ -752,7 +763,16 @@ below).
     sub-split — Visualising (charting, diagrams, comparison) vs everything
     else Data Systems ends up holding — until the leaf has enough members to
     make the cut self-evident. With one member today, the split is premature;
-    revisit when a fourth or fifth data-tools repo lands here.
+    revisit when a fourth or fifth data-tools repo lands here. —
+    **Resolved 2026-12-06: no sub-split — Data Systems & Visualisation holds as
+    one leaf (28 members).** Once `airbyte` (→ Ingestion), `OpenMetadata` (→
+    Ontology), `city2graph` (→ Geospatial), and `pandas-ai` / `vanna` /
+    `data-prep-kit` (→ AI Models & ML) route to their settled leaves per earlier
+    calls, every remaining member (`d3`, `mermaid`, `xyflow`, `sigma.js`, `GoJS`,
+    `SandDance`, `venn.js`, `pyvenn`, `EulerAPE`, `jsoncrack.com`, `forceatlas2`,
+    `networkx`, `infranodus`, `lightdash`, `streamlit`, `gradio`) is visualising,
+    diagramming, or interactively exploring data. The non-visualising half was an
+    artefact of unwalked neighbours.
 17. **Does Productivity earn its own leaf, or does it fold into Documents?**
     Settled on 2026-09-11 (Q4) that Arr and Productivity are the two input
     pipelines. Arr got a leaf (Media Acquisition) because its contents are
@@ -783,54 +803,80 @@ repo belongs where it currently sits. Each rung's real membership is settled by
 hand, by applying the discriminators above, and recorded here as the rung closes.
 The counts disappear from this document rung by rung as that happens.
 
-## Next
+## Rung 5 — Data & Content *(WALKED, closed 2026-12-06)*
 
-**The nine open calls are answered** (2026-11-21). Rung 2 split — Monitoring
-moved into the new **Rung 3 — Observability & Security** — and three leaves
-were earned: Remote Access, Security and Productivity. Rung 3 Substrate is now
-Rung 4; Data & Content Rung 5; Data Input Rung 6. Each decision is annotated
-in "Open questions" above and recorded in `ISSUES.md`'s resolved list.
+Leaves: **Code & Build Tooling (40) · Data Systems & Visualisation (28) ·
+Web & API Tooling (23) · AI — Agents, Harnesses & RAG (105) · AI — Models, ML &
+Local Serving (37) · 3D, Vision & Photogrammetry (43) · Ontology & Knowledge
+Graphs (47) · Geospatial & Spatial-Temporal (36) · Business & Commercial (8) ·
+Civic & Public Affairs (12) · Home Automation (7) · Lifelogging (15) ·
+Genealogy (15) · Media Tracking & Libraries (24) · Health (7) · Travel (5) ·
+Video (16) · Education & Reference (6) · Games — TTRPG (48) · Games — Library
+(8) · Games — Info & Wiki (31) · Games — Checklists (9) · Games — Mods & Runtime
+(38) · Games — Collectibles (4)**
 
-**Rung 4 — Substrate** is walked but not closed: the Homelab leaf split on
-2026-09-11 (question 6) and IaC earned its leaf (question 12), and the
-2026-11-21 answers closed the last of this rung's calls — Deployrr moved to
-Containerization, nerd-fonts stayed put, the Hardware leaf was declined in
-favour of filing by function. Likely target size: ~25 members, not 80+,
-because much of what *was* in Homelab was misclassified single-machine tooling
-that rung 1 evicts.
+Substrate runs out at Rung 4; Rung 5 is *what lives on the box*, ordered from
+developer/data/AI tooling up through formal ontologies, spatial-temporal models,
+civic/commercial domains, personal life/media libraries, and games.
 
-**Rung 5 — Data & Content** *(proposed)*: Knowledge Base · Dashboards ·
-Data Systems · Data & Systems Management · AI · Photos · Music · Video ·
-Documents. The substrate runs out here and the rung turns to *what lives on
-the box*, not the box itself. **Data Systems** is the new leaf decided on
-2026-09-11 (open question 5): venn.js lands here; it captures *what you do
-with data* (visualising, comparing, querying, …) and is distinct from Data &
-Systems Management, which is the *ops tooling that happens to touch data*
-residue. The "Visualising vs not" sub-split is held until the leaf has
-enough members to make the cut self-evident. **Media Acquisition** is the
-new leaf decided on 2026-09-11 (open question 4): Arr is one of two input
-pipelines and lands here as a *pipeline* leaf (distinct from the mime-typed
-Video/Music/Photos content leaves that capture its outputs); the other
-pipeline, **Productivity**, was settled on 2026-11-21 (question 17) and earns
-a leaf beside it in **Rung 6 — Data Input**.
-This is also where the tag-pool
-issue logged in ISSUES.md hurts most — the "Analysis" / "Tracking" / "Manager"
-tags send nearly every one of these to Monitoring right now, so the rung is
-likely to be the loudest single correction in the whole walk.
+Key walk corrections and dissolved buckets:
+- **`curated-link-lists` (31) dissolved** by subject per Open Question 2.
+- **`browser-extensions` (10) & `misc-unsorted` (1) dissolved** by function per
+  Discriminator 2 (`opengapps` → Operating Systems; `wikitree-sourcer` →
+  Genealogy; `webmapper` → Lifelogging; `SIMKL`/`autosearch` → Media
+  Acquisition; `FreshView`/`Page-Manipulator`/`playwright-tampermonkey-mcp` →
+  Ingestion; `cxt_coderstats` → Code & Build Tooling).
+- **`music-and-audio` (11) dissolved:** held zero actual music repos — `VTuberLIVE`,
+  `video-starter-kit`, `ComfyUI-LumaAI-API` → Video; `discord-transcriber` →
+  Ingestion; `infranodus` → Data Systems & Visualisation; `cog-face-to-many`,
+  `nouns-ai-sd-server` → 3D, Vision & Photogrammetry; `flat-color-icons`,
+  `Neonflames`, `tilbuci` → Web & API Tooling; `nouns-monorepo` → Business.
+- **`procedural-world-generation` (15) dissolved** along the real-world vs
+  tabletop/fantasy boundary: tectonic, planetary, and OSM-terrain simulators
+  (`GPlates/gplately`, `Mindwerks/worldengine`, `louis-e/arnis`, `GroundGrowing`,
+  `Cities-Skylines-heightmap-generator`) → Geospatial (`place-time`); fantasy
+  maps and dungeon generators (`Azgaar/Fantasy-Map-Generator`,
+  `watabou/TownGeneratorOS`, `*Dungeon*`) → Games — TTRPG.
+- **3D & Geospatial boundary:** `StrandedKitty/straight-skeleton` (roof
+  skeletons), `BlenderGIS`, `geoblender`, and `openindoor6` move from 3D into
+  Geospatial (`map-merch` / `place-time`); `PySceneDetect` and `flowframes` move
+  from Vision into Video (`video-autoeditor`).
+- **AI split into three leaves:** agent harnesses/MCP/RAG workflows
+  (`Atelier-Harness` / `Atelier-Synthesis`), local model serving/ML/NLP
+  (`ollama`, `litellm`, `huggingface/*`, `spaCy`, `BERTopic`, `pandas-ai`,
+  `vanna`), and 3D/Vision/Photogrammetry (`AIPhotoRestore`, `segment-anything`,
+  `nerfstudio`, `instant-ngp`, `openMVS`, `meshroomcl`).
+- **Education & Reference (6) earned:** open CS/ML curricula (`system-design-101`,
+  `free-programming-books`, `build-your-own-x`, `freeCodeCamp`,
+  `developer-roadmap`, `fastbook`); routed by subject (`Code & Build Tooling` /
+  `AI — Models, ML & Serving`) on GitHub User Lists.
 
-**The hub-leaders table below predates the 2026-11-21 leaf decisions** — hub
-candidacy (which owned leader absorbs a repo's features) is a different axis
-from leaf placement (which leaf a repo files under), so it is left as decided
-on 2026-10-11. But `EMailParseAI` (now Productivity), `Jira-Lens` (now
-Security) and `Deployrr` (now Containerization) sit in different leaves than
-when that table was drawn, and it is worth a pass now the leaves have moved.
+## Rung 6 — Data Input *(WALKED, closed 2026-12-06)*
 
-**Rung 6 — Data Input** *(proposed)*: Ingestion · Media Acquisition ·
-Productivity. The content rungs collect what lives on the box; this one is the
-*throughput* — the pipelines that bring it in. Ingestion (social, calendar,
-audio, web) and Media Acquisition (media for leisure) were decided earlier;
-Productivity joins them on 2026-11-21 as the third and last of the input
-pipelines, carrying the email/document/web-automation side.
+Leaves: **Ingestion (46) · Media Acquisition (11) · Productivity (14)**
+
+The three throughput pipelines that pull external streams onto the box before
+facet-splitting and presentation in Rung 5:
+- **Ingestion** (led by `multitudes`): social/ATProto/X/Reddit archivers (recovering
+  the 8 social scrapers — `snscrape`, `tweetext`, `bsky-experiments`,
+  `twitter-to-bluesky`, `twitter-archive-parser`, `reddit-universal-scraper`,
+  `deletesbot`, `blusky` — misfiled in `security-scanning`), web crawlers
+  (`crawl4ai`, `crawlee`, `playwright`, `spider`), RSS/bookmark capture
+  (`karakeep`, `miniflux`, `UglyFeed`), ELT (`airbyte`), and voice transcription
+  (`discord-transcriber`, `STTScrape`).
+- **Media Acquisition** (per Open Question 4): leisure-media downloaders
+  (`yt-dlp`, `qBittorrent`), Arr browser helpers, and cross-service watch-state
+  sync (`SIMKL/API`, `simkl_to_trakt_history`, `TraktRater`, `syncribullet`,
+  `jellyfin-plugin-simkl`). Kept distinct from Rung 5 `Media Tracking &
+  Libraries` in `TAXONOMY.md` and `grouping.json`, and paired with `yamtrack` on
+  the **Media & Acquisition** GitHub User List.
+- **Productivity** (per Open Question 17): email/PST/calendar ingestion
+  (`EMailParseAI`, `pstconv`, `aw-import-ical`), PDF-to-Markdown document
+  extraction (`docling`, `marker`), and web/RPA automation (`portia`, `huginn`,
+  `TagUI`, `PuloversMacroCreator`). Mapped onto the **Ingestion** GitHub User
+  List so GitHub stays at **28** curated lists (under GitHub's 32-list ceiling:
+  20 hub lists + 7 infrastructure/AI/3D/DataVis/SmartHome domain lists +
+  `Media & Acquisition`).
 
 ## Hub leaders — atelier projects *(decided 2026-10-11, revised 2026-12-06 clean-edge pass)*
 

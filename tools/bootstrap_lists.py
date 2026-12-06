@@ -1,43 +1,33 @@
 #!/usr/bin/env python3
 """
-bootstrap_lists.py — one-shot driver that creates the 17 GitHub User Lists
-matching the hub-leaders table in H:\\GitHub\\git-suite\\TAXONOMY.md
-(lines 683-716, decided 2026-10-11, revised 2026-10-12).
+bootstrap_lists.py — declarative sync for the 28 GitHub User Lists matching
+TAXONOMY.md (2026-12-06 full Rung 1–6 walk: 70 owned + 737 starred repos).
 
-Idempotent — existing Lists with the same name are reused, not duplicated.
-Aspirational entries (Stuart's own not-yet-published roadmap) are silently
-skipped via the ASPIRATIONAL set; other 404s are surfaced as a warning.
+Idempotent and paginated:
+- Existing Lists with the same name are reused (and descriptions kept in sync).
+- List items are paginated past 100 (`items(first: 100, after: $cursor)`) so
+  large lists (e.g. `Ai — Agent Tooling`) never drop members above item #100.
+- Repository node IDs are resolved in GraphQL batches of 40 aliases.
+- `updateUserListsForItem` is called only for repositories whose list set
+  actually changed, preserving any unmanaged User Lists.
 
 Credential flow (LLM never sees raw tokens):
+  1. GITHUB_LISTS_TOKEN env var (preferred — `infisical run` or `gh auth token`).
+  2. INFISICAL_TOKEN env var → fetch INFISICAL_SECRET_NAME from Infisical.
 
-  Recommended — Infisical CLI on Windows:
-    infisical init   # interactive, pick the homelab project once
-    infisical run --domain https://infisical.stuartjatkinson.co.uk \\
-        --env=dev --path=/ -- python bootstrap_lists.py
-    The CLI injects GITHUB_LISTS_TOKEN into the script's env.
-
-  Fallback — direct env var:
-    export GITHUB_LISTS_TOKEN=<classic PAT with `user` scope>
-
-  Legacy — direct Infisical API call (kept for non-CLI workflows):
-    export INFISICAL_TOKEN=<service token>
-    INFISICAL_SECRET_NAME defaults to GITHUB_LISTS_TOKEN.
-
-The script prints only the PAT length, never the value.
-
-No new dependencies — stdlib only (`urllib.request`, `json`, `os`).
+No new dependencies — stdlib only (`http.client`, `urllib.request`, `json`, `os`).
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from typing import Any
 
-# ponytail: GraphQL as plain strings — fragments are clearer than a builder for
-# one-shot use; bump only if this becomes a long-lived service module.
 GQL_CREATE_LIST = """
 mutation CreateUserList($name: String!, $description: String!, $isPrivate: Boolean!) {
   createUserList(input: {name: $name, description: $description, isPrivate: $isPrivate}) {
@@ -46,9 +36,6 @@ mutation CreateUserList($name: String!, $description: String!, $isPrivate: Boole
 }
 """.strip()
 
-# `viewer.lists(name:)` is NOT a valid filter (verified — schema rejects it).
-# Idempotency instead pulls all viewer lists once at the start and matches
-# client-side by `name`.
 GQL_ALL_LISTS = """
 query AllLists {
   viewer {
@@ -60,10 +47,20 @@ query AllLists {
         slug
         description
         isPrivate
-        items(first: 100) {
-          nodes {
-            ... on Repository { id }
-          }
+      }
+    }
+  }
+}
+""".strip()
+
+GQL_LIST_ITEMS_PAGE = """
+query ListItemsPage($listId: ID!, $cursor: String) {
+  node(id: $listId) {
+    ... on UserList {
+      items(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          ... on Repository { id }
         }
       }
     }
@@ -98,40 +95,88 @@ mutation UpdateListsForItem($itemId: ID!, $listIds: [ID!]!) {
 }
 """.strip()
 
-USER_AGENT = "git-suite-bootstrap-lists/1.0"
+USER_AGENT = "git-suite-bootstrap-lists/2.0"
+
+
+def _redact_msg(msg: str) -> str:
+    for needle in ("Bearer ", "bearer ", "token="):
+        if needle in msg.lower():
+            return "[redacted — token-bearing error]"
+    return msg
 
 
 def _post_json(url: str, headers: dict[str, str], body: bytes, timeout: int) -> bytes:
-    """POST JSON; raise on non-2xx with body in the message."""
+    """POST JSON; raise on non-2xx with redacted body."""
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
     except urllib.error.HTTPError as exc:
-        # Body may include the token in error responses — strip it before raising.
-        msg = exc.read().decode(errors="replace")
-        for needle in ("Bearer ", "bearer ", "token="):
-            if needle in msg.lower():
-                msg = "[redacted — token-bearing error]"
-                break
+        msg = _redact_msg(exc.read().decode(errors="replace"))
         raise RuntimeError(f"POST {url} → HTTP {exc.code}: {msg}")
 
 
-def fetch_github_token_from_infisical() -> str:
-    """Resolve the GitHub PAT from env / Infisical. Returns the token; never logs it.
+class _GitHubGQLSession:
+    """Keep-alive HTTPS session for serial GraphQL queries and mutations."""
 
-    Resolution order:
-        1. GITHUB_LISTS_TOKEN env var (preferred — `infisical run` injects it).
-        2. INFISICAL_TOKEN env var → fetch INFISICAL_SECRET_NAME (default
-           GITHUB_LISTS_TOKEN) from the Infisical raw-secrets endpoint.
-        3. Hard error with install instructions.
-    """
-    # Preferred path — CLI injected.
+    def __init__(self, token: str) -> None:
+        self._token = token
+        self._conn: http.client.HTTPSConnection | None = None
+
+    def _connect(self) -> http.client.HTTPSConnection:
+        if self._conn is None:
+            self._conn = http.client.HTTPSConnection("api.github.com", timeout=60)
+        return self._conn
+
+    def call(
+        self,
+        query: str,
+        variables: dict[str, Any],
+        *,
+        allow_not_found: bool = False,
+    ) -> dict[str, Any]:
+        payload = json.dumps({"query": query, "variables": variables}).encode()
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+        }
+        for attempt in range(3):
+            conn = self._connect()
+            try:
+                conn.request("POST", "/graphql", body=payload, headers=headers)
+                resp = conn.getresponse()
+                raw = resp.read()
+                if resp.status in (502, 503, 504) and attempt < 2:
+                    self._conn = None
+                    time.sleep(1)
+                    continue
+                if resp.status >= 400:
+                    raise RuntimeError(
+                        f"POST https://api.github.com/graphql → HTTP {resp.status}: "
+                        f"{_redact_msg(raw.decode(errors='replace'))}"
+                    )
+                break
+            except (http.client.HTTPException, OSError):
+                self._conn = None
+                if attempt == 2:
+                    raise
+        data = json.loads(raw)
+        errors = data.get("errors") or []
+        if errors:
+            if allow_not_found and all(e.get("type") == "NOT_FOUND" for e in errors):
+                return data.get("data") or {}
+            raise RuntimeError(f"GraphQL errors: {errors}")
+        return data["data"]
+
+
+def fetch_github_token_from_infisical() -> str:
+    """Resolve the GitHub PAT from env / Infisical. Returns the token; never logs it."""
     direct = os.environ.get("GITHUB_LISTS_TOKEN")
     if direct:
-        return direct
+        return direct.strip()
 
-    # Fallback path — direct Infisical HTTP call.
     infisical_token = os.environ.get("INFISICAL_TOKEN")
     if not infisical_token:
         sys.exit(
@@ -140,7 +185,7 @@ def fetch_github_token_from_infisical() -> str:
             "    infisical init --domain https://infisical.stuartjatkinson.co.uk\n"
             "    infisical run --env=dev --path=/ -- python bootstrap_lists.py\n\n"
             "  Or directly:\n"
-            "    export GITHUB_LISTS_TOKEN=<classic GitHub PAT with `user` scope>\n"
+            "    $env:GITHUB_LISTS_TOKEN = (gh auth token); python tools/bootstrap_lists.py\n"
         )
 
     host = os.environ.get("INFISICAL_HOST", "https://infisical.stuartjatkinson.co.uk").rstrip("/")
@@ -159,8 +204,6 @@ def fetch_github_token_from_infisical() -> str:
         timeout=30,
     )
     data = json.loads(raw_bytes)
-    # Infisical v3 wraps the secret under `secret.secretValue`; older shapes put
-    # it at top level. Accept either.
     secret_value = (
         data.get("secret", {}).get("secretValue")
         if isinstance(data.get("secret"), dict)
@@ -171,79 +214,85 @@ def fetch_github_token_from_infisical() -> str:
     return secret_value
 
 
-def github_gql(query: str, variables: dict[str, Any], token: str) -> dict[str, Any]:
-    """Call api.github.com/graphql with the given PAT as bearer. Returns `data`."""
-    payload = json.dumps({"query": query, "variables": variables}).encode()
-    raw = _post_json(
-        "https://api.github.com/graphql",
-        {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-            "Accept": "application/json",
-        },
-        payload,
-        timeout=60,
-    )
-    data = json.loads(raw)
-    if data.get("errors"):
-        raise RuntimeError(f"GraphQL errors: {data['errors']}")
-    return data["data"]
+def fetch_existing_lists(gql: _GitHubGQLSession) -> dict[str, dict[str, Any]]:
+    """Fetch viewer list metadata, then paginate `items(first: 100)` per list.
 
-
-def fetch_existing_lists(token: str) -> dict[str, dict[str, Any]]:
-    """Fetch all viewer lists once; return {name: list} for name-based lookup."""
-    data = github_gql(GQL_ALL_LISTS, {}, token)
-    return {n["name"]: n for n in data["viewer"]["lists"]["nodes"]}
-
-
-def create_list(name: str, description: str, token: str) -> dict[str, Any]:
-    """Create a new viewer list; return the list object."""
-    data = github_gql(
-        GQL_CREATE_LIST,
-        {"name": name, "description": description, "isPrivate": False},
-        token,
-    )
-    return data["createUserList"]["list"]
-
-
-def update_list_description(list_id: str, description: str, token: str) -> None:
-    """Set a list's description in place (used when a reused list is stale)."""
-    github_gql(GQL_UPDATE_LIST, {"listId": list_id, "description": description}, token)
-
-
-def repo_node_id(slug: str, token: str) -> tuple[str, str] | None:
-    """Resolve 'owner/name' → (global node id, nameWithOwner), or None on 404.
-
-    Bare names fall back to the viewer as owner — owned repos live there.
+    Splitting items out of `GQL_ALL_LISTS` avoids GitHub's 10,000-node nested
+    GraphQL timeout (`502 Bad Gateway`) once 25+ lists hold hundreds of repos.
     """
-    if "/" not in slug:
-        owner, name = "StuartJAtkinson", slug
-    else:
-        owner, name = slug.split("/", 1)
-    try:
-        data = github_gql(GQL_REPO_ID, {"owner": owner, "name": name}, token)
-    except RuntimeError as exc:
-        # 404 from GraphQL arrives as `errors` with type NOT_FOUND — already raised.
-        msg = str(exc)
-        if "NOT_FOUND" in msg or "Could not resolve" in msg:
-            return None
-        raise
-    repo = data.get("repository")
-    if repo is None:
-        return None
-    return repo["id"], repo["nameWithOwner"]
+    data = gql.call(GQL_ALL_LISTS, {})
+    out: dict[str, dict[str, Any]] = {}
+    for node in data["viewer"]["lists"]["nodes"]:
+        all_nodes: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            page = gql.call(GQL_LIST_ITEMS_PAGE, {"listId": node["id"], "cursor": cursor})
+            ul_items = ((page.get("node") or {}).get("items")) or {}
+            all_nodes.extend(ul_items.get("nodes") or [])
+            page_info = ul_items.get("pageInfo") or {}
+            if not (page_info.get("hasNextPage") and page_info.get("endCursor")):
+                break
+            cursor = page_info["endCursor"]
+        node["items"] = {"nodes": all_nodes}
+        out[node["name"]] = node
+    return out
 
 
-def add_repo_to_list(item_id: str, list_id: str, token: str,
-                     existing_ids: list[str] | None = None) -> None:
-    """Add a repository node to a list while preserving its existing list memberships."""
-    merged = sorted(set(existing_ids or []) | {list_id})
-    github_gql(GQL_UPDATE_LISTS, {"itemId": item_id, "listIds": merged}, token)
+def build_batch_repo_query(batch: list[str]) -> tuple[str, dict[str, str]]:
+    """Build an aliased GraphQL query resolving up to N `owner/name` slugs at once."""
+    var_defs: list[str] = []
+    fields: list[str] = []
+    variables: dict[str, str] = {}
+    for idx, slug in enumerate(batch):
+        owner, name = ("StuartJAtkinson", slug) if "/" not in slug else slug.split("/", 1)
+        var_defs.append(f"$o{idx}: String!, $n{idx}: String!")
+        fields.append(f"r{idx}: repository(owner: $o{idx}, name: $n{idx}) {{ id nameWithOwner }}")
+        variables[f"o{idx}"] = owner
+        variables[f"n{idx}"] = name
+    query = f"query BatchRepos({', '.join(var_defs)}) {{\n  " + "\n  ".join(fields) + "\n}"
+    return query, variables
 
 
-# Aspirational roadmap entries — not on GitHub yet, will retry on every run
-# until they exist. Drop a name once it has been published.
+def resolve_repo_ids(
+    slugs: list[str],
+    gql: _GitHubGQLSession,
+    batch_size: int = 40,
+) -> dict[str, tuple[str, str] | None]:
+    """Resolve `slug -> (node_id, nameWithOwner) | None` in batches."""
+    unique = sorted(set(slugs))
+    resolved: dict[str, tuple[str, str] | None] = {}
+    for start in range(0, len(unique), batch_size):
+        chunk = unique[start : start + batch_size]
+        query, variables = build_batch_repo_query(chunk)
+        data = gql.call(query, variables, allow_not_found=True)
+        for idx, slug in enumerate(chunk):
+            repo = data.get(f"r{idx}")
+            resolved[slug] = (repo["id"], repo["nameWithOwner"]) if repo else None
+    return resolved
+
+
+def compute_membership_mutations(
+    existing_item_lists: dict[str, set[str]],
+    desired_managed_lists: dict[str, set[str]],
+    managed_list_ids: set[str],
+) -> list[tuple[str, list[str]]]:
+    """Return `(item_id, sorted_final_list_ids)` only for items whose list set changed.
+
+    Preserves memberships on any User List outside `managed_list_ids`, while
+    adding new memberships and pruning stale ones across managed lists.
+    """
+    mutations: list[tuple[str, list[str]]] = []
+    all_item_ids = sorted(set(existing_item_lists) | set(desired_managed_lists))
+    for item_id in all_item_ids:
+        current = existing_item_lists.get(item_id, set())
+        unmanaged = current - managed_list_ids
+        target = unmanaged | desired_managed_lists.get(item_id, set())
+        if target != current:
+            mutations.append((item_id, sorted(target)))
+    return mutations
+
+
+# Aspirational roadmap entries — not on GitHub yet, retried on each run.
 ASPIRATIONAL: set[str] = {
     "StuartJAtkinson/sql_schema_visualizer",
     "StuartJAtkinson/homelab-mcp",
@@ -257,296 +306,989 @@ ASPIRATIONAL: set[str] = {
     "StuartJAtkinson/timeliner",
 }
 
-
-# User Lists matching TAXONOMY.md's Hub Leaders table (2026-12-06 clean-edge pass).
-# Order is the order in the table; this is the user-facing order on the page.
 LISTS: list[dict[str, Any]] = [
     {
+        "name": "Operating Systems & Desktop",
+        "description": "Rung 1 / Single Computer: OS tweaks, compat layers, single-box utilities, and domain-agnostic file/object storage.",
+        "members": [
+            "ChrisTitusTech/linutil",
+            "ChrisTitusTech/winutil",
+            "CursorTouch/Windows-MCP",
+            "felixrieseberg/windows95",
+            "HeyPuter/puter",
+            "itsmattkc/dotnet9x",
+            "iyaja/llama-fs",
+            "johnjago/awesome-free-software",
+            "LaurieWired/tailslayer",
+            "minio/minio",
+            "MishanPoudel/Windows11-3.0",
+            "netbootxyz/netboot.xyz",
+            "nextcloud/all-in-one",
+            "nextcloud/desktop",
+            "notepad-plus-plus/notepad-plus-plus",
+            "opengapps/opengapps",
+            "perk11/runwhenidle",
+            "sb-ocr/3d-printed-nas",
+            "TagStudioDev/TagStudio",
+            "valnoxy/GoAwayEdge",
+            "vladikoff/chromeos-apk"
+        ]
+    },
+    {
         "name": "Database",
-        "description": (
-            "Rung 1 / Single Computer: storage engines and generic DB "
-            "tooling. Ordered within: relational → multi-model → graph. "
-            "Discriminator 4 (engine vs dataset) — software that knows what "
-            "its data means lives here, not Storage."
-        ),
+        "description": "Rung 1 / Single Computer: storage engines and generic DB tooling. Ordered within: relational → multi-model → graph. Discriminator 4 (engine vs dataset) — software that knows what its data means lives here, not Storage.",
         "members": [
             "StuartJAtkinson/sql-schema-miner",
-            "SchemaCrawler/SchemaCrawler",
-            "dbeaver/cloudbeaver",
-            "bytebase/bytebase",
             "StuartJAtkinson/sql_schema_visualizer",
-        ],
+            "arangodb/arangodb",
+            "bytebase/bytebase",
+            "catalinmiron/awesome-prisma",
+            "circuithub/rel8",
+            "dbeaver/cloudbeaver",
+            "eisman/neo4jd3",
+            "jbmusso/awesome-graph",
+            "lyqht/awesome-supabase",
+            "mabel-dev/opteryx",
+            "marqo-ai/marqo",
+            "memgraph/ai-demos",
+            "neo4j-contrib/neomodel",
+            "neo4j/neo4j",
+            "neueda/awesome-neo4j",
+            "nocodb/nocodb",
+            "schemacrawler/SchemaCrawler",
+            "shevekk/QueryGraph",
+            "sqlhabit/sql_schema_visualizer",
+            "supabase/supabase"
+        ]
+    },
+    {
+        "name": "Networking, Auth & Remote Access",
+        "description": "Rung 2 / Access: VPN/mesh overlays, DNS, reverse proxies, SSO/IAM/secrets, and remote session transport (RDP/VNC/IP-KVM).",
+        "members": [
+            "11notes/docker-netbird",
+            "authelia/authelia",
+            "buildwithparallel/crosstalk",
+            "cisco-open/network-sketcher",
+            "fabriziosalmi/certmate",
+            "Infisical/infisical",
+            "ivpn/desktop-app",
+            "jetkvm/kvm",
+            "juanfont/headscale",
+            "kdeldycke/awesome-iam",
+            "keycloak/keycloak",
+            "m1k1o/neko",
+            "mRemoteNG/mRemoteNG",
+            "NLnetLabs/unbound",
+            "openziti/zrok",
+            "passteque/gluetun",
+            "redecentralize/alternative-internet",
+            "ResiBridge/mkdocs-openapi",
+            "tailscale/tailscale",
+            "TigerVNC/tigervnc",
+            "tobychui/zoraxy",
+            "traefik/traefik"
+        ]
+    },
+    {
+        "name": "Observability & Security",
+        "description": "Rung 3 / Observability & Security: metrics, uptime, SRE incident response, vulnerability scanning, and packet analysis.",
+        "members": [
+            "gnacho/netpulse",
+            "HolmesGPT/holmesgpt",
+            "louislam/uptime-kuma",
+            "MayankPandey01/Jira-Lens",
+            "monitoringartist/zabbix-docker-monitoring",
+            "netdata/netdata",
+            "nicolargo/glances",
+            "rcourtman/Pulse",
+            "secdev/awesome-scapy",
+            "trimstray/the-book-of-secret-knowledge",
+            "WFPIII/opnsense-observatory"
+        ]
     },
     {
         "name": "Homelab",
-        "description": (
-            "Substrate of the homelab — hypervisors, orchestration, IaC, "
-            "self-hosted dashboards. The leaf that turns one box into many. "
-            "Q-anchor: server / Q58326 (Wikidata)."
-        ),
+        "description": "Substrate of the homelab — hypervisors, orchestration, IaC, container lifecycle, and self-hosted dashboards. The leaf that turns one box into many. Q-anchor: server / Q58326 (Wikidata).",
         "members": [
             "StuartJAtkinson/homelab-designer",
-            "awesome-selfhosted/awesome-selfhosted",
             "StuartJAtkinson/homelab-mcp",
+            "awesome-selfhosted/awesome-selfhosted",
+            "beclab/Olares",
+            "bjeans/homelab-mcp",
+            "causefx/Organizr",
             "community-scripts/ProxmoxVE",
+            "containrrr/watchtower",
+            "Corsinvest/awesome-proxmox-ve",
+            "cozystack/cozystack",
+            "crowbar/crowbar",
+            "fabriziosalmi/proxmox-lxc-autoscale",
+            "fabriziosalmi/proxmox-vm-autoscale",
+            "gethomepage/homepage",
+            "glanceapp/glance",
+            "Higangssh/homebutler",
+            "homer-dashboard/homer",
+            "iib0011/omni-tools",
+            "khuedoan/homelab",
+            "linuxserver/Heimdall",
+            "LombardiDaniel/swarm-ansible",
+            "louislam/dockge",
+            "mirceanton/home-ops",
+            "moghtech/komodo",
+            "mortennordbye/homelab",
+            "openstack/openstack",
+            "Peco602/ansible-linux-docker",
+            "podman-container-tools/podman",
+            "portainer/portainer",
+            "Pouzor/homelable",
+            "rancher/rancher",
+            "semaphoreui/semaphore",
             "SimpleHomelab/Deployrr",
-        ],
+            "veggiemonk/awesome-docker"
+        ]
     },
     {
         "name": "IT Support & Device Mgmt",
-        "description": (
-            "Work ticketing, end-user IT, and per-device tooling — help-desk, "
-            "install, configure, repair, find, led by guided-tickets."
-        ),
+        "description": "Work ticketing, end-user IT, and per-device tooling — help-desk, install, configure, repair, find, led by guided-tickets.",
         "members": [
+            "StuartJAtkinson/EMailParseAI",
             "StuartJAtkinson/guided-tickets",
             "atlassian-api/atlassian-python-api",
+            "awesome-foss/awesome-sysadmin",
+            "dbeley/gsmarena-scraper",
+            "Devolutions/UniGetUI",
+            "docyx/pc-part-dataset",
+            "garethflowers/nodejs-portable",
+            "Genymobile/scrcpy",
+            "lj-sec/Install-Git",
+            "MaryOstovar/GSMarena-crawl",
             "MayankPandey01/Jira-Lens",
-            "StuartJAtkinson/EMailParseAI",
-        ],
+            "nordmarin/gsmarena-api",
+            "pawelrychlik/jira-dependency-graph",
+            "pycontribs/jira",
+            "RedPlanetHQ/tegon",
+            "ryanoasis/nerd-fonts",
+            "seemoo-lab/openhaystack",
+            "sheabunge/GitPortable"
+        ]
+    },
+    {
+        "name": "Home Automation",
+        "description": "Smart-home orchestration, Home Assistant SVG floorplans, room presence, and appliance/energy automation, led by smarthome-ecovax.",
+        "members": [
+            "StuartJAtkinson/smarthome-ecovax",
+            "davidcoulson/home-presence-guide",
+            "davidusb-geek/emhass",
+            "ExperienceLovelace/ha-floorplan",
+            "hacs/integration",
+            "phrz/lg-washer-dryer-card",
+            "shmuelzon/home-assistant-floor-plan"
+        ]
     },
     {
         "name": "Ingestion",
-        "description": (
-            "Rung 6 / Data Input: pull external streams (social, footprint, calendar, "
-            "audio, web) into local repositories for facet splitting and presentation."
-        ),
+        "description": "Rung 6 / Data Input: pull external streams (social, footprint, calendar, email, documents, audio, web) into local repositories for facet splitting and presentation.",
         "members": [
-            "StuartJAtkinson/multitudes",
-            "StuartJAtkinson/socialMediaArchiver",
-            "StuartJAtkinson/dnd-session-recorder",
             "StuartJAtkinson/discord-transcriber",
-            "ActivityWatch/aw-import-ical",
-            "StuartJAtkinson/portia",
-            "StuartJAtkinson/headless-recorder",
+            "StuartJAtkinson/dnd-session-recorder",
+            "StuartJAtkinson/EMailParseAI",
             "StuartJAtkinson/FreshView",
-            "clopso/tweetext",
-            "taspinar/twitterscraper",
+            "StuartJAtkinson/headless-recorder",
+            "StuartJAtkinson/multitudes",
+            "StuartJAtkinson/playwright-tampermonkey-mcp",
+            "StuartJAtkinson/portia",
+            "StuartJAtkinson/socialMediaArchiver",
+            "StuartJAtkinson/STTScrape",
+            "StuartJAtkinson/YouTubeExtension",
+            "ActivityWatch/aw-import-ical",
+            "airbytehq/airbyte",
+            "aisingapore/TagUI",
             "alabarga/linkedin-api",
-        ],
+            "apify/apify-sdk-python",
+            "apify/crawlee",
+            "apify/crawlee-python",
+            "AppFlowy-IO/AppFlowy",
+            "batmanscode/Talk2Book",
+            "checkly/headless-recorder",
+            "christian-bromann/awesome-selenium",
+            "cjmach/pstconv",
+            "clopso/tweetext",
+            "crawlbase/crawlbase-python",
+            "danmactough/node-feedparser",
+            "datalab-to/marker",
+            "docling-project/docling",
+            "element-hq/synapse",
+            "fabriziosalmi/UglyFeed",
+            "gitroomhq/postiz-app",
+            "huginn/huginn",
+            "jamesturk/scrapeghost",
+            "jazware/bsky-experiments",
+            "joelsaupe/html-tree-generator__chrome-extension",
+            "JustAnotherArchivist/snscrape",
+            "karakeep-app/karakeep",
+            "ksanjeev284/reddit-universal-scraper",
+            "lalitpagaria/reddit-rss-reader",
+            "Mandrenkov/FreshView",
+            "marcomaroni-github/twitter-to-bluesky",
+            "mastodon/mastodon",
+            "microsoft/playwright",
+            "miniflux/v2",
+            "obsei/obsei",
+            "omniliberaldeletes/deletesbot",
+            "Pulover/PuloversMacroCreator",
+            "Ruud14/Page-Manipulator",
+            "ScrapeGraphAI/Scrapegraph-ai",
+            "ScrapingAnt/scrapingant-client-python",
+            "ScrapingBee/scrapingbee-python",
+            "scrapinghub/portia",
+            "seandearnaley/reddit-gpt-summarizer",
+            "spider-rs/spider",
+            "super-productivity/super-productivity",
+            "taspinar/twitterscraper",
+            "TheGreatBonnie/aipoweredpowerpointapp",
+            "timhutton/twitter-archive-parser",
+            "unclecode/crawl4ai",
+            "veekaybee/blusky",
+            "webis-de/webis-tldr-17-corpus"
+        ]
     },
     {
         "name": "Code & Build Tooling",
-        "description": (
-            "Developer productivity, portfolio consolidation, code navigation, "
-            "and bulk repo tooling, led by git-suite."
-        ),
+        "description": "Developer productivity, portfolio consolidation, code navigation, bulk repo tooling, and CS curricula, led by git-suite.",
         "members": [
+            "StuartJAtkinson/bloop",
             "StuartJAtkinson/git-suite",
             "StuartJAtkinson/UsefulCodeToMakeGists",
-            "StuartJAtkinson/bloop",
-            "astralapp/astral",
+            "acaudwell/Gource",
+            "agamm/awesome-developer-first",
+            "aknip/Coding-Cheatsheets",
             "asottile/all-repos",
-        ],
+            "astralapp/astral",
+            "basharovV/StumbleUponAwesome",
+            "BloopAI/bloop",
+            "ByteByteGoHq/system-design-101",
+            "chanhx/crabviz",
+            "codeaprendiz/learn-devops",
+            "codecrafters-io/build-your-own-x",
+            "coderstats/cxt_coderstats",
+            "codesandbox/codesandbox-client",
+            "cschlosser/doxdocgen",
+            "EbookFoundation/free-programming-books",
+            "electron/electron",
+            "fabriziosalmi/repos",
+            "freeCodeCamp/freeCodeCamp",
+            "garethflowers/vscode-portable",
+            "Graphify-Labs/graphify",
+            "Helixform/CodeCursor",
+            "infracost/infracost",
+            "jenkinsci/jenkins",
+            "joho/awesome-code-review",
+            "lark-parser/lark",
+            "league1991/CodeAtlasVsix",
+            "mhxion/awesome-discord-communities",
+            "mislavcimpersak/awesome-dev-fun",
+            "nevalang/neva",
+            "nilbuild/developer-roadmap",
+            "ripienaar/free-for-dev",
+            "romkatv/powerlevel10k",
+            "seladb/StarTrack-js",
+            "sindresorhus/awesome",
+            "sindresorhus/awesome-electron",
+            "skeeto/w64devkit",
+            "steveloughran/winutils",
+            "trackawesomelist/trackawesomelist",
+            "vblagoje/reno-auto",
+            "wezterm/wezterm",
+            "xpipe-io/xpipe",
+            "zachflower/awesome-open-source-supporters"
+        ]
+    },
+    {
+        "name": "Data Vis & Web/API",
+        "description": "Rung 5 / Data Systems & Web: diagramming, charting, graph layouts, BI apps, API gateways, OpenAPI/GraphQL, and web UI.",
+        "members": [
+            "StuartJAtkinson/venn.js",
+            "alyssaxuu/flowy",
+            "animate-css/animate.css",
+            "api-platform/api-platform",
+            "apioo/fusio",
+            "APIs-guru/awesome-openapi3",
+            "APIs-guru/openapi-directory",
+            "apollographql/apollo-client",
+            "atlassian/react-beautiful-dnd",
+            "aviaryan/awesome-no-login-web-apps",
+            "AykutSarac/jsoncrack.com",
+            "benfred/venn.js",
+            "bhargavchippada/forceatlas2",
+            "caddyserver/caddy",
+            "chentsulin/awesome-graphql",
+            "collective/awesome-plone",
+            "d3/d3",
+            "gradio-app/gradio",
+            "hal9ai/awesome-dataviz",
+            "icons8/flat-color-icons",
+            "jacomyal/sigma.js",
+            "jaykdoe/infranodus",
+            "jerosoler/Drawflow",
+            "jwagner/Neonflames",
+            "Kikobeats/awesome-api",
+            "Kong/kong",
+            "lightdash/lightdash",
+            "lucasjunqueira-var/tilbuci",
+            "mermaid-js/mermaid",
+            "microsoft/SandDance",
+            "mingrammer/diagrams",
+            "mjhea0/awesome-flask",
+            "mrdoob/three.js",
+            "n0shake/Public-APIs",
+            "networkx/networkx",
+            "NorthwoodsSoftware/GoJS",
+            "openmhealth/web-visualizations",
+            "peterrodgers/EulerAPE",
+            "PratikSingh121/ResearchPlot",
+            "public-apis/public-apis",
+            "ravirupareliya/awesome-actions-on-google",
+            "retejs/rete",
+            "sergey-pimenov/awesome-web-animation",
+            "sjfricke/awesome-webgl",
+            "SortableJS/Sortable",
+            "streamlit/roadmap",
+            "streamlit/streamlit",
+            "tctianchi/pyvenn",
+            "TryGhost/Ghost",
+            "wbkd/awesome-d3",
+            "xyflow/xyflow"
+        ]
     },
     {
         "name": "Ai — Agent Tooling",
-        "description": (
-            "AI agent harnesses and personal ToK/BFO knowledge workspaces "
-            "(Atelier-Harness + Atelier-Synthesis). Distinct from model-serving infra."
-        ),
+        "description": "AI agent harnesses, MCP servers, RAG workflows, and personal ToK/BFO knowledge workspaces (Atelier-Harness + Atelier-Synthesis).",
         "members": [
+            "StuartJAtkinson/ask-ai",
             "StuartJAtkinson/Atelier-Harness",
             "StuartJAtkinson/Atelier-Synthesis",
-            "StuartJAtkinson/Multi-agent-DataAnalysis",
-            "StuartJAtkinson/ask-ai",
-            "Aider-AI/aider",
-            "OpenDevin/OpenDevin",
-            "coleam00/Archon",
             "StuartJAtkinson/crewAI-examples",
-        ],
+            "StuartJAtkinson/Multi-agent-DataAnalysis",
+            "agent0ai/agent-zero",
+            "Aider-AI/aider",
+            "aimug-org/austin_langchain",
+            "appcypher/awesome-mcp-servers",
+            "assafelovic/gpt-researcher",
+            "AutoForgeAI/autoforge",
+            "BasedHardware/omi",
+            "BeehiveInnovations/pal-mcp-server",
+            "BoundaryML/baml",
+            "bragai/bRAG-langchain",
+            "brenpoly/be-more-agent",
+            "browser-use/browser-use",
+            "browser-use/web-ui",
+            "bytedance/UI-TARS-desktop",
+            "Chainlit/chainlit",
+            "Cinnamon/kotaemon",
+            "cmooredev/RepoReader",
+            "codestoryai/aide",
+            "coleam00/Archon",
+            "ComposioHQ/composio",
+            "crewAIInc/crewAI",
+            "crewAIInc/crewAI-examples",
+            "CYQIQ/MultiCoT",
+            "danielmiessler/Fabric",
+            "danielmiessler/Substrate",
+            "deepseek-ai/deepseek-harness",
+            "deepset-ai/haystack",
+            "deepset-ai/haystack-core-integrations",
+            "developersdigest/llm-answer-engine",
+            "digipulse-engineering/GAAI-framework",
+            "docker/genai-stack",
+            "Doriandarko/maestro",
+            "e2b-dev/awesome-ai-agents",
+            "earendil-works/pi",
+            "f/prompts.chat",
+            "flepied/second-brain-agent",
+            "FlowiseAI/Flowise",
+            "FoundationAgents/MetaGPT",
+            "google-gemini/gemini-cli",
+            "googleapis/gcloud-mcp",
+            "greenfield-inc/Pane",
+            "griptape-ai/griptape",
+            "gustavz/DataChad",
+            "hrithikkoduri/WebRover",
+            "huggingface/llm-ls",
+            "huggingface/llm-vscode",
+            "hwchase17/langchain-hub",
+            "illegalstudio/lazyagent",
+            "infiniflow/ragflow",
+            "InternLM/MindSearch",
+            "kyrolabs/awesome-langchain",
+            "LAION-AI/Open-Assistant",
+            "langchain-ai/langchain",
+            "langchain-ai/langchain-extract",
+            "langchain-ai/langgraph",
+            "langchain-ai/langserve",
+            "langchain-ai/langsmith-cookbook",
+            "langchain-ai/local-deep-researcher",
+            "langchain-ai/rag-from-scratch",
+            "langchain4j/langchain4j-examples",
+            "langflow-ai/langflow",
+            "lobehub/lobehub",
+            "MadcowD/ell",
+            "mattzcarey/shippie",
+            "Maximilian-Winter/llama-cpp-agent",
+            "mem0ai/mem0",
+            "microsoft/TaskWeaver",
+            "modelcontextprotocol/servers",
+            "moorew/be-more-hailo",
+            "mostalt/langgraph-search-agents",
+            "n8n-io/n8n",
+            "nerding-io/n8n-nodes-mcp",
+            "neuml/txtai",
+            "NirDiamant/RAG_Techniques",
+            "node-red/node-red",
+            "NousResearch/hermes-agent",
+            "odysseus-dev/odysseus",
+            "omnigent-ai/omnigent",
+            "OpenBMB/XAgent",
+            "opencx-labs/copilot",
+            "OpenHands/OpenHands",
+            "openinterpreter/openinterpreter",
+            "Osly-AI/Pocket-Flow-Framework",
+            "oso95/Codirigent",
+            "OwlAIProject/Owl",
+            "particlefuture/1mcpserver",
+            "PipedreamHQ/pipedream",
+            "refly-ai/refly",
+            "restyler/awesome-n8n",
+            "run-llama/llama_deploy",
+            "run-llama/llama_index",
+            "samwit/langchain-tutorials",
+            "ShishirPatil/gorilla",
+            "siddsachar/row-bot",
+            "simbianai/taskgen",
+            "sindresorhus/awesome-chatgpt",
+            "strnad/CrewAI-Studio",
+            "The-Vibe-Company/quivr",
+            "thunlp/ProactiveAgent",
+            "triggerdotdev/trigger.dev",
+            "truera/trulens",
+            "wowhops/crewai-factory-crew"
+        ]
+    },
+    {
+        "name": "AI — Models, ML & Serving",
+        "description": "Local LLM inference/gateways (Ollama, LiteLLM), fine-tuning, NLP, embeddings, Text-to-SQL, and ML datasets.",
+        "members": [
+            "BerriAI/litellm",
+            "data-prep-kit/data-prep-kit",
+            "declare-lab/conv-emotion",
+            "determined-ai/determined",
+            "dgarnitz/vectorflow",
+            "explosion/spaCy",
+            "fastai/fastbook",
+            "grai-io/grai-core",
+            "huggingface/awesome-huggingface",
+            "huggingface/datasets",
+            "huggingface/sentence-transformers",
+            "huggingface/tokenizers",
+            "huggingface/transformers",
+            "HumanSignal/label-studio",
+            "iot-salzburg/gpu-jupyter",
+            "janhq/jan",
+            "jessevig/bertviz",
+            "LargeWorldModel/LWM",
+            "lutzroeder/netron",
+            "m87-labs/moondream",
+            "MaartenGr/BERTopic",
+            "Mintplex-Labs/anything-llm",
+            "mudler/LocalAI",
+            "nltk/nltk",
+            "nomic-ai/gpt4all",
+            "ollama/ollama",
+            "ollama/ollama-python",
+            "open-webui/open-webui",
+            "openfoundry-ai/model_manager",
+            "piskvorky/gensim",
+            "RasaHQ/rasa",
+            "roboflow/maestro",
+            "securefederatedai/openfederatedlearning",
+            "sinaptik-ai/pandas-ai",
+            "Vaibhavs10/fast-llm.rs",
+            "vanna-ai/vanna",
+            "YiVal/YiVal",
+            "zylon-ai/private-gpt"
+        ]
+    },
+    {
+        "name": "3D, Vision & Photogrammetry",
+        "description": "Computer vision, photo restoration, OCR, segmentation (SAM), photogrammetry, NeRF/Gaussian splatting, and 3D assets.",
+        "members": [
+            "StuartJAtkinson/AIPhotoRestore",
+            "ageitgey/face_recognition",
+            "allenai/objaverse-xl",
+            "autonomousvision/sdfstudio",
+            "awesome-NeRF/awesome-NeRF",
+            "benrugg/AI-Render",
+            "biometrics/openbr",
+            "BoyBaykiller/Newtonian-Particle-Simulator",
+            "cdcseacave/openMVS",
+            "cvlab-columbia/zero123",
+            "egtwobits/mesh_mesh_align_plus",
+            "facebookresearch/pifuhd",
+            "facebookresearch/segment-anything",
+            "fofr/cog-face-to-many",
+            "frtru/GemParticles",
+            "google-research/multinerf",
+            "Griperis/BlenderDataVis",
+            "isl-org/Open3D",
+            "manyfold3d/manyfold",
+            "mohan-aditya05/text_analysis_ocr_service",
+            "mrgloom/awesome-semantic-segmentation",
+            "MrNeRF/awesome-3D-gaussian-splatting",
+            "nerfstudio-project/nerfstudio",
+            "nounsai/nouns-ai-sd-server",
+            "Nutlope/restorePhotos",
+            "NVlabs/instant-ngp",
+            "opencv/opencv",
+            "openMVG/awesome_3DReconstruction_list",
+            "openphotogrammetry/meshroomcl",
+            "princeton-vl/infinigen",
+            "reidenong/ComicPanelSegmentation",
+            "risteon/blender_kitti",
+            "roboflow/sports",
+            "SBCV/Blender-Addon-Photogrammetry-Importer",
+            "sczhou/CodeFormer",
+            "sugaith/react-three-fiber-shader-galaxy",
+            "tesseract-ocr/tesseract",
+            "ThreeHats/auto-wall",
+            "tyler-simons/BackgroundRemoval",
+            "uhlik/bpy",
+            "Vrroom/segment-anything-comic",
+            "WangFeng18/3d-gaussian-splatting",
+            "yformer/EfficientSAM"
+        ]
     },
     {
         "name": "Ontology",
-        "description": (
-            "RDF, OWL, SKOS, BFO knowledge graphs, and deterministic entity "
-            "resolution. Q-anchor: knowledge graph / Q3249551 (Wikidata)."
-        ),
+        "description": "RDF, OWL, SKOS, BFO knowledge graphs, and deterministic entity resolution. Q-anchor: knowledge graph / Q3249551 (Wikidata).",
         "members": [
-            "StuartJAtkinson/ontology-marvel",
             "StuartJAtkinson/Atelier-Synthesis",
+            "StuartJAtkinson/ontology-marvel",
             "StuartJAtkinson/place-time",
-            "CommonCoreOntology/CommonCoreOntologies",
-            "ukparliament/ontologies",
-            "StuartJAtkinson/stardog",
             "StuartJAtkinson/sparql.anything",
-        ],
+            "StuartJAtkinson/stardog",
+            "AIRI-Institute/AriGraph",
+            "AngryLoki/wikidata-graph-builder",
+            "apache/stanbol",
+            "asanchez75/opencyc",
+            "boogheta/Marvel",
+            "bovlb/opencyc",
+            "CommonCoreOntology/CommonCoreOntologies",
+            "DerwenAI/kglab",
+            "DH-Center-Tuebingen/ThesauRex",
+            "emreparker/marvel-comics",
+            "FAIRsharing/subject-ontology",
+            "giacomodecolle/CCO-design-patterns",
+            "gregfowlerphd/PornO",
+            "gsi-upm/sematch",
+            "iAmmarTahir/KnowledgeGraphGPT",
+            "INCATools/ontology-development-kit",
+            "information-artifact-ontology/IAO",
+            "jneubert/skos-history",
+            "jprante/elasticsearch-analysis-skos",
+            "lanthaler/Hydra",
+            "mshd/wikitree",
+            "NatLibFi/Skosmos",
+            "neostrange/text2graphs",
+            "NucleoidAI/Nucleoid",
+            "OntoUML/ontouml-models",
+            "open-metadata/OpenMetadata",
+            "OpenSKOS/OpenSKOS",
+            "OutlierVentures/QTM-Interface",
+            "Piazzi/Onto4ALL",
+            "princeton-nlp/PURE",
+            "RDFLib/graph-pattern-learner",
+            "RDFLib/rdflib",
+            "schemaorg/schemaorg",
+            "semantalytics/awesome-semantic-web",
+            "semanticarts/gist",
+            "simonjupp/skoseditor",
+            "SPARQL-Anything/sparql.anything",
+            "SteveHedden/kg_llm",
+            "ukparliament/ontologies",
+            "Wikidata-Toolkit/Wikidata-Toolkit",
+            "Wikidata/soweego",
+            "Wikidata/StrepHit",
+            "wikitree-website/wikitree",
+            "wstrinz/R2RDF",
+            "wyl-willing/MindMap"
+        ]
     },
     {
         "name": "Geospatial & Mapping",
-        "description": (
-            "H3 spatial-temporal indexing (place-time) and applied OSM globe-to-print "
-            "products (map-merch, consuming place-time data architecture)."
-        ),
+        "description": "H3 spatial-temporal indexing (place-time), tectonic/terrain models, and applied OSM globe-to-print products (map-merch).",
         "members": [
-            "StuartJAtkinson/place-time",
             "StuartJAtkinson/map-merch",
-            "StrandedKitty/streets-gl",
+            "StuartJAtkinson/place-time",
+            "alyssaxuu/mapus",
+            "c2g-dev/city2graph",
+            "CesiumGS/cesium",
+            "chrieke/prettymapp",
+            "crazycapivara/docker-kepler.gl",
+            "DoFabien/OsmGo",
+            "domlysz/BlenderGIS",
+            "Esri/awesome-arcgis-developers",
+            "Fil/d3-geo-voronoi",
+            "frajazz/gaiasandbox",
             "gboeing/osmnx",
-            "keplergl/kepler.gl",
+            "GPlates/gplately",
+            "GPSBabel/gpsbabel",
+            "graphhopper/graphhopper",
+            "joewdavies/geoblender",
+            "louis-e/arnis",
+            "marceloprates/prettymaps",
+            "markmarkoh/datamaps",
+            "Mindwerks/worldengine",
             "nkarasiak/qgis-mcp",
-        ],
+            "onthegomap/planetiler",
+            "open-indoor/openindoor6",
+            "opengeos/geoai",
+            "opengeos/GeoLibre",
+            "organicmaps/organicmaps",
+            "OSMBuildings/OSMBuildings",
+            "placekit/autocomplete-js",
+            "plandex/wikimapia-api-py",
+            "RichardGSchmidt/GroundGrowing",
+            "StrandedKitty/planetiler",
+            "StrandedKitty/straight-skeleton",
+            "StrandedKitty/streets-gl",
+            "sysoppl/Cities-Skylines-heightmap-generator",
+            "tordanik/OSM2World"
+        ]
     },
     {
         "name": "Business",
-        "description": (
-            "CRM, ERP data investigations, and applied commercial apps."
-        ),
+        "description": "CRM, ERP data investigations, Wardley strategy, and applied commercial apps.",
         "members": [
             "StuartJAtkinson/chemeter-data",
             "StuartJAtkinson/map-merch",
+            "craibuc/PsCrystal",
+            "mmccaff/PlacesToPostYourStartup",
+            "nounsDAO/nouns-monorepo",
+            "opencompany/awesome-open-company",
+            "stripe/stripe-python",
             "twentyhq/twenty",
-        ],
+            "twilio/twilio-python",
+            "wardley-maps-community/awesome-wardley-maps"
+        ]
     },
     {
         "name": "Civic & Public Affairs",
-        "description": (
-            "Public sector, gov data, civic tech — domain-specific tooling "
-            "for civic workflows."
-        ),
+        "description": "Public sector, gov data, civic tech — domain-specific tooling for civic workflows.",
         "members": [
-            "StuartJAtkinson/organised-commons",
             "StuartJAtkinson/canvassing-planner",
             "StuartJAtkinson/democracy-watcher",
+            "StuartJAtkinson/organised-commons",
+            "Betree/democracy-watcher",
+            "catalyst-cooperative/pudl",
             "co-cddo/federated-api-model",
-        ],
+            "decidim/decidim",
+            "DemocracyOS/democracyos",
+            "drewrwilson/toolsforactivism",
+            "Ideosorter/ideosorter.github.io",
+            "localgovdrupal/localgov",
+            "nglgzz/awesome-clean-tech",
+            "virgesmith/UKCensusAPI"
+        ]
     },
     {
         "name": "Lifelogging",
-        "description": (
-            "Quantified-self, genealogy, private contacts, and timeline aggregation. "
-            "Presentation layer fed by the Ingestion hub. "
-            "Q-anchor: quantified self / Q5805249."
-        ),
+        "description": "Quantified-self, genealogy, private contacts, and timeline aggregation. Presentation layer fed by the Ingestion hub. Q-anchor: quantified self / Q5805249.",
         "members": [
-            "StuartJAtkinson/timelinize",
-            "StuartJAtkinson/Genealogy",
-            "StuartJAtkinson/blackbook",
-            "StuartJAtkinson/yamtrack",
-            "ActivityWatch/activitywatch",
-            "StuartJAtkinson/aw-watcher-netstatus",
             "StuartJAtkinson/aw-watcher-media-player",
-            "NilSilva/simklExporter",
+            "StuartJAtkinson/aw-watcher-netstatus",
+            "StuartJAtkinson/blackbook",
+            "StuartJAtkinson/Genealogy",
             "StuartJAtkinson/timeliner",
-        ],
+            "StuartJAtkinson/timelinize",
+            "2e3s/aw-watcher-media-player",
+            "ActivityWatch/activitywatch",
+            "alterm4nn/ChronoZoom",
+            "amandasaurus/gedcom-rdf",
+            "bcbernardo/aw-watcher-ask",
+            "dedicatedcode/reitti",
+            "djhenderson/pywikitree",
+            "FamilySearch/gedcomx",
+            "genea-app/genea-app",
+            "Gjacquenot/gedcomTools",
+            "johnandrea/compare-trees",
+            "madprime/python-gedcom",
+            "mholt/timeliner",
+            "NilSilva/simklExporter",
+            "rhamerly/webmapper",
+            "rhiaro/sloph",
+            "RobPavey/wikitree-sourcer",
+            "sameersismail/aw-watcher-netstatus",
+            "Serg-Norseman/GEDKeeper",
+            "ShammyLevva/FTAnalyzer",
+            "timelinize/timelinize",
+            "vmiklos/ged2dot",
+            "wikitree/wikitree-api",
+            "wikitree/wikitree-browser-extension",
+            "wikitree/wikitree-dynamic-tree",
+            "woop/awesome-quantified-self",
+            "zippytyro/Interests-network-graph"
+        ]
+    },
+    {
+        "name": "Media & Acquisition",
+        "description": "Media tracking (yamtrack), comic/manga/anime libraries, and Rung 6 leisure-media downloaders & cross-service watch-state sync.",
+        "members": [
+            "StuartJAtkinson/yamtrack",
+            "AceFire6/ordered-arrowverse",
+            "aliyss/syncribullet",
+            "anshumanv/awesome-anime-sources",
+            "authenticname/simkl_to_trakt_history",
+            "aviranzerioniac/awesome-piracy",
+            "Chocobozzz/PeerTube",
+            "clsid2/mpc-hc",
+            "comictagger/comictagger",
+            "damienhaynes/TraktRater",
+            "DarrenWillows/-Reverse-Playlist-Order-for-YouTube",
+            "DieselTech/CBL-ReadingLists",
+            "EMACC99/mangadex",
+            "immich-app/immich",
+            "insomniachi/Totoro",
+            "internetarchive/bookreader",
+            "jellyfin/jellyfin-desktop",
+            "jellyfin/jellyfin-plugin-simkl",
+            "manami-project/anime-offline-database",
+            "manami-project/manami",
+            "manga109/panel-order-estimator",
+            "mihonapp/mihon",
+            "NilSilva/simklExporter",
+            "ollm/OpenComic",
+            "openaudible/openaudible",
+            "pedrovgs/DeepPanel",
+            "qbittorrent/qBittorrent",
+            "ragavsachdeva/magi",
+            "RyanYuuki/AnymeX",
+            "SIMKL/API",
+            "SIMKL/Search-Chrome-extension",
+            "Suwayomi/Suwayomi-Server",
+            "TagStudioDev/TagStudio",
+            "trossr32/sonarr-radarr-lidarr-autosearch-browser-extension",
+            "TypeType-Video/TypeType",
+            "veekaybee/viberary",
+            "yt-dlp/yt-dlp"
+        ]
     },
     {
         "name": "Health",
-        "description": "Exercise, gym equipment ontology, and training tracking.",
+        "description": "Exercise, gym equipment ontology, wearables, and training tracking.",
         "members": [
             "StuartJAtkinson/traintenance",
-            "yuhonas/free-exercise-db",
-        ],
+            "Google-Health-API/ossapps",
+            "HabitRPG/habitica",
+            "mealie-recipes/mealie",
+            "nebulabio/gluco",
+            "NightscoutFoundation/xDrip",
+            "yuhonas/free-exercise-db"
+        ]
     },
     {
         "name": "Travel",
-        "description": "Trip planning, itineraries, location intelligence.",
-        "members": ["StuartJAtkinson/travel-planner"],
+        "description": "Trip planning, itineraries, transit routing, and location intelligence.",
+        "members": [
+            "StuartJAtkinson/travel-planner",
+            "dmsl/anyplace",
+            "grote/Transportr",
+            "open-wanderer/wanderer",
+            "public-transport/transitous"
+        ]
     },
     {
         "name": "Video",
-        "description": "Browser-based loudness/transcript auto-editing and clip review.",
+        "description": "Browser-based loudness/transcript auto-editing, clip review, scene detection, and Insta360 workflows.",
         "members": [
-            "StuartJAtkinson/video-autoeditor",
             "StuartJAtkinson/ClipsReview",
+            "StuartJAtkinson/video-autoeditor",
             "StuartJAtkinson/VTuberLIVE",
-        ],
+            "169/intelli-video",
+            "alex-plekhanov/insvtools",
+            "Breakthrough/PySceneDetect",
+            "fal-ai-community/video-starter-kit",
+            "harry0703/MoneyPrinterTurbo",
+            "Insta360Develop/Desktop-MediaSDK-Cpp",
+            "lumalabs/ComfyUI-LumaAI-API",
+            "n00mkrad/flowframes",
+            "obsproject/obs-studio",
+            "OpenNewsLabs/autoEdit_2",
+            "sindresorhus/awesome-whisper",
+            "whmou/insta360-auto-converter",
+            "WyattBlue/auto-editor"
+        ]
     },
     {
         "name": "Games — TTRPG",
-        "description": "Tabletop role-playing — campaign builders, char sheets, VTT bridging.",
+        "description": "Tabletop role-playing — campaign builders, char sheets, VTT bridging, and dungeon/fantasy map generators.",
         "members": [
-            "StuartJAtkinson/foundry-vtt-ddb-bridge",
-            "StuartJAtkinson/dnd-session-recorder",
-            "StuartJAtkinson/foundry-mcp-bridge",
-            "StuartJAtkinson/swipe-vtt",
-            "StuartJAtkinson/media-optimizer",
+            "StuartJAtkinson/crlngn-ddb-bridge",
+            "StuartJAtkinson/dae",
+            "StuartJAtkinson/ddb-importer",
             "StuartJAtkinson/dnd-aFirstStep",
             "StuartJAtkinson/dnd-aMagaAdventure",
+            "StuartJAtkinson/dnd-session-recorder",
+            "StuartJAtkinson/foundry-mcp-bridge",
+            "StuartJAtkinson/foundry-vtt-ddb-bridge",
+            "StuartJAtkinson/lib-wrapper",
+            "StuartJAtkinson/media-optimizer",
+            "StuartJAtkinson/midi-qol",
+            "StuartJAtkinson/monks-active-tiles",
+            "StuartJAtkinson/socketlib",
+            "StuartJAtkinson/swipe-vtt",
+            "adambdooley/foundry-vtt-mcp",
+            "Azgaar/Armoria",
+            "Azgaar/Fantasy-Map-Generator",
+            "BenPyton/ProceduralDungeon",
+            "bluetyson/donjonrp",
+            "ColdSnickersBar/DungeonGeneration",
+            "crlngn/crlngn-ddb-bridge",
+            "crlngn/swipe-vtt",
+            "dovrosenberg/fvtt-campaign-builder",
+            "farling42/foundryvtt-socketlib",
+            "felddy/foundryvtt-docker",
+            "foundryvtt/foundryvtt",
+            "foundryvtt/foundryvtt-cli",
+            "halftheopposite/graph-dungeon-generator",
+            "HydrolienF/Underilla",
+            "ironmonk108/monks-active-tiles",
+            "JnyJny/DungeonGenerator2",
+            "jongallant/DungeonGenerator",
+            "kakaroto/Beyond20",
+            "KibblesTasty/kibbles-compendium-of-legends-and-legacies",
+            "kurara-ara/dummy-sheet",
+            "mikemol/donjonrp",
+            "MrPrimate/ddb-importer",
+            "open5e/open5e",
+            "owlbear-rodeo/owlbear-rodeo-legacy",
+            "rpgtex/DND-5e-LaTeX-Template",
+            "ruipin/fvtt-lib-wrapper",
+            "shun126/DungeonGenerator",
+            "SolAnna7/TaurusDungeonGenerator",
+            "TavernAI/TavernAI-v1",
             "The-RavenKing/Chronicle-Keeper",
-        ],
+            "VTTAssets/vtta-dndbeyond",
+            "watabou/TownGeneratorOS",
+            "ytnrvdf/wha-spell-simulator"
+        ]
     },
     {
         "name": "Games — Library",
-        "description": (
-            "Cross-store game library aggregator (Playnite / BigBox / LaunchBox style) "
-            "and HowLongToBeat backlog tracking, led by playnite-distill."
-        ),
+        "description": "Cross-store game library aggregator (Playnite / BigBox / LaunchBox style) and HowLongToBeat backlog tracking, led by playnite-distill.",
         "members": [
             "StuartJAtkinson/playnite-distill",
             "StuartJAtkinson/SteamScrape",
-            "JosefNemec/Playnite",
-            "Depressurizer/Depressurizer",
-            "SteamGridDB/SGDBoop",
-            "dragoonDorise/EmuDeck",
             "airscripts/awesome-steam-deck",
-        ],
+            "Depressurizer/Depressurizer",
+            "dragoonDorise/EmuDeck",
+            "JosefNemec/Playnite",
+            "SteamDatabase/steamdb.info-issues",
+            "SteamGridDB/SGDBoop"
+        ]
     },
     {
         "name": "Games — Info & Wiki",
-        "description": (
-            "Universal datamined game reference (official IDs for characters, abilities, "
-            "items, quests, locations, achievements, formulas) with UI styling only."
-        ),
+        "description": "Universal datamined game reference (official IDs for characters, abilities, items, quests, locations, achievements, formulas) with UI styling only.",
         "members": [
+            "StuartJAtkinson/BlossomsPokemonGoManager",
             "StuartJAtkinson/game-across-the-obelisk",
             "StuartJAtkinson/game-eversiege",
-            "StuartJAtkinson/game-zelda-botw",
-            "StuartJAtkinson/game-guild-wars",
             "StuartJAtkinson/game-final-fantasy-xiv",
+            "StuartJAtkinson/game-guild-wars",
+            "StuartJAtkinson/game-zelda-botw",
             "StuartJAtkinson/Pokedex-RL",
             "StuartJAtkinson/PokeManager",
-            "StuartJAtkinson/BlossomsPokemonGoManager",
+            "adriantwarog/Pokedex-RL",
+            "cglatot/PokeManager",
+            "Dyrati/obababot",
+            "karashiiro/xiv-resources",
+            "Lothrik/diablo4-build-calc",
+            "lucasbento/graphql-pokemon",
+            "Marlamin/wow.tools.local",
             "MrCheeze/botw-tools",
             "PathOfBuildingCommunity/PathOfBuilding",
-            "Lothrik/diablo4-build-calc",
-            "WoWAnalyzer/WoWAnalyzer",
-            "Marlamin/wow.tools.local",
-            "karashiiro/xiv-resources",
+            "pogo-account-checker/Pogo-Account-Checker",
+            "PoGo-Devs/PoGo-3D-Assets",
+            "PokeAPI/pokeapi",
+            "PokeAPI/pokebase",
+            "pokemondb/database",
+            "PokemonGoers/PokeData",
+            "PokemonGoF/PokemonGo-Bot",
+            "rubenvereecken/pokemongo-api",
+            "SGrondin/botwr",
             "stefanuros/ror2-item-cheat-sheet",
-        ],
+            "tobiasbueschel/awesome-pokemon",
+            "tristannottelman/Sulpog",
+            "Wolfsblvt/BlossomsPokemonGoManager",
+            "WoWAnalyzer/WoWAnalyzer"
+        ]
     },
     {
         "name": "Games — Checklists",
-        "description": (
-            "Playthrough, missables, and 100% completion checklists keyed to official "
-            "datamined IDs and auto-ticked from save files, account APIs, or HowLongToBeat."
-        ),
+        "description": "Playthrough, missables, and 100% completion checklists keyed to official datamined IDs and auto-ticked from save files, account APIs, or HowLongToBeat.",
         "members": [
-            "StuartJAtkinson/game-baldurs-gate-3",
             "StuartJAtkinson/EldenRingMap",
+            "StuartJAtkinson/game-baldurs-gate-3",
             "dunajevs/GoDex",
-            "V1P3R-FMG/free-map-genie",
+            "Dyrati/Golden-Sun-Password-Transfer",
+            "egormagurin/EldenRingMap",
+            "joric/maps",
             "olivi-eh/xivtodo",
             "RainingChain/PkCompletionist",
-            "joric/maps",
-        ],
+            "V1P3R-FMG/free-map-genie"
+        ]
     },
     {
         "name": "Games — Mods & Runtime",
-        "description": (
-            "Mod-to-save synchronisation (syncmods), in-game plugins and overlays "
-            "(loot filters, WoW/FFXIV addons, DFHack), save managers, and decompilations."
-        ),
+        "description": "Mod-to-save synchronisation (syncmods), in-game plugins and overlays (loot filters, WoW/FFXIV addons, DFHack), save managers, engines, and decompilations.",
         "members": [
             "StuartJAtkinson/d4lf-personal",
-            "StuartJAtkinson/wow-sja-addon",
             "StuartJAtkinson/FFXIVPlugin",
-            "StuartJAtkinson/XIVSlothCombo",
             "StuartJAtkinson/rood-boi",
             "StuartJAtkinson/rood-reverse",
-            "Critical-Impact/InventoryTools",
-            "NotAdam/Lumina",
-            "josh-perry/Tetra-Master-Clone",
-            "WowUp/WowUp",
-            "una-xiv/umbra",
+            "StuartJAtkinson/wow-sja-addon",
+            "StuartJAtkinson/XIVSlothCombo",
+            "AdrianCassar/xenia-canary",
             "Albeoris/Memoria",
+            "cardosoandre/WorldHubManager",
+            "Critical-Impact/InventoryTools",
+            "Daemeous/rood-boi",
+            "daenvil/TreeGraphDrawer",
             "DFHack/dfhack",
             "Dwarf-Therapist/Dwarf-Therapist",
+            "EreHuc/Tetra-Master-JS",
+            "FoxdieTeam/mgs_reversing",
+            "Gh0stBlade/KAIN2",
+            "godotengine/godot",
+            "heroiclabs/nakama",
+            "josh-perry/Tetra-Master-Clone",
+            "Nik-Potokar/XIVSlothCombo",
+            "noprompt/rood-boi",
+            "NotAdam/Lumina",
             "noxifoxi/SoulsSpeedruns-Save-Organizer",
             "omgftw/DarkSoulsSaveManager",
+            "openblack/openblack",
             "OpenMW/openmw",
-        ],
+            "PWhiddy/PokemonRedExperiments",
+            "ser-pounce/rood-reverse",
+            "ThomasAusHH/D4_Item_Detective",
+            "topher-au/Farplane",
+            "una-xiv/umbra",
+            "vini-guerrero/godot_game_tools",
+            "wandersonareis/Pulse",
+            "WowUp/WowUp",
+            "xenia-project/xenia",
+            "xivapi/xivapi.com",
+            "XProger/OpenLara"
+        ]
     },
     {
         "name": "Games — Collectibles",
@@ -554,71 +1296,104 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/tcg-collection-planner",
             "jessejputnam/card-collector",
-        ],
-    },
+            "MagicTheGathering/mtg-api",
+            "MagicTheGathering/mtg-sdk-python"
+        ]
+    }
 ]
 
 
 def main() -> int:
-    # Resolve the GitHub PAT — order: GITHUB_LISTS_TOKEN env var (CLI-injected)
-    # → INFISICAL_TOKEN + raw-secrets call (legacy direct) → fail with help.
-    # The PAT itself never appears in this session's prompts/logger.
     source = "GITHUB_LISTS_TOKEN env var" if os.environ.get("GITHUB_LISTS_TOKEN") else "Infisical API"
     github_token = fetch_github_token_from_infisical()
     print(f"PAT resolved via {source} (length {len(github_token)} chars)")
 
-    existing_lists = fetch_existing_lists(github_token)
+    gql = _GitHubGQLSession(github_token)
+    existing_lists = fetch_existing_lists(gql)
     print(f"Pre-existing viewer lists: {len(existing_lists)}")
 
-    item_lists: dict[str, set[str]] = {}
+    existing_item_lists: dict[str, set[str]] = {}
     for lst_node in existing_lists.values():
         lid = lst_node["id"]
         for item in (lst_node.get("items", {}).get("nodes") or []):
             if item and item.get("id"):
-                item_lists.setdefault(item["id"], set()).add(lid)
+                existing_item_lists.setdefault(item["id"], set()).add(lid)
 
-    created, reused, members_added, members_skipped, members_aspirational = 0, 0, 0, 0, 0
-    descriptions_updated = 0
-    skipped_details: list[str] = []
+    created, reused, descriptions_updated = 0, 0, 0
+    managed_list_ids: set[str] = set()
+    list_id_by_name: dict[str, str] = {}
 
     for spec in LISTS:
         existing = existing_lists.get(spec["name"])
         if existing:
             lst = existing
             reused += 1
-            print(f"= {spec['name']:30s} reused ({lst['slug']})")
-            # Keep the description in step with this file — it is the source of
-            # truth for what each List is for.
+            print(f"= {spec['name']:34s} reused ({lst['slug']})")
             if (existing.get("description") or "") != spec["description"]:
-                update_list_description(lst["id"], spec["description"], github_token)
+                gql.call(GQL_UPDATE_LIST, {"listId": lst["id"], "description": spec["description"]})
                 descriptions_updated += 1
                 print("  description updated")
         else:
-            lst = create_list(spec["name"], spec["description"], github_token)
+            res = gql.call(
+                GQL_CREATE_LIST,
+                {"name": spec["name"], "description": spec["description"], "isPrivate": False},
+            )
+            lst = res["createUserList"]["list"]
             created += 1
-            print(f"+ {spec['name']:30s} created ({lst['slug']})")
+            print(f"+ {spec['name']:34s} created ({lst['slug']})")
+        managed_list_ids.add(lst["id"])
+        list_id_by_name[spec["name"]] = lst["id"]
 
+    live_slugs = [
+        slug
+        for spec in LISTS
+        for slug in spec["members"]
+        if slug not in ASPIRATIONAL
+    ]
+    members_aspirational = sum(
+        1 for spec in LISTS for slug in spec["members"] if slug in ASPIRATIONAL
+    )
+
+    print(f"Resolving {len(set(live_slugs))} unique repositories in GraphQL batches...")
+    resolved = resolve_repo_ids(live_slugs, gql)
+
+    desired_managed_lists: dict[str, set[str]] = {}
+    skipped_details: list[str] = []
+    members_skipped = 0
+    for spec in LISTS:
+        lid = list_id_by_name[spec["name"]]
         for slug in spec["members"]:
             if slug in ASPIRATIONAL:
-                # Roadmap entry — not yet published on GitHub; retry on next run.
-                members_aspirational += 1
                 continue
-            rid = repo_node_id(slug, github_token)
+            rid = resolved.get(slug)
             if rid is None:
                 members_skipped += 1
                 skipped_details.append(f"  - {spec['name']}: {slug} (404)")
                 continue
             node_id, _ = rid
-            prior = sorted(item_lists.get(node_id, set()))
-            add_repo_to_list(node_id, lst["id"], github_token, prior)
-            item_lists.setdefault(node_id, set()).add(lst["id"])
-            members_added += 1
+            desired_managed_lists.setdefault(node_id, set()).add(lid)
+
+    mutations = compute_membership_mutations(
+        existing_item_lists, desired_managed_lists, managed_list_ids
+    )
+    unchanged = len(desired_managed_lists) - sum(
+        1 for item_id, _ in mutations if item_id in desired_managed_lists
+    )
+    print(f"Syncing {len(mutations)} changed repository list assignments ({unchanged} already up-to-date)...")
+
+    for idx, (item_id, final_list_ids) in enumerate(mutations, 1):
+        gql.call(GQL_UPDATE_LISTS, {"itemId": item_id, "listIds": final_list_ids})
+        if idx % 100 == 0 or idx == len(mutations):
+            print(f"  [{idx}/{len(mutations)}] synced")
 
     print()
-    print(f"Lists:   {created} created, {reused} reused, {descriptions_updated} descriptions updated")
-    print(f"Members: {members_added} added, {members_skipped} skipped, {members_aspirational} aspirational (will retry next run)")
+    print(f"Lists:   {created} created, {reused} reused, {descriptions_updated} descriptions updated (total managed: {len(LISTS)})")
+    print(
+        f"Repos:   {len(desired_managed_lists)} resolved, {len(mutations)} updated, "
+        f"{unchanged} unchanged, {members_skipped} skipped, {members_aspirational} aspirational"
+    )
     if skipped_details:
-        print("\nSkipped (likely 404 — verify canonical owner/name):")
+        print("\nSkipped (404 / renamed / deleted upstream):")
         for line in skipped_details:
             print(line)
 
