@@ -65,6 +65,9 @@ query RepoId($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     id
     nameWithOwner
+    lists(first: 100) {
+      nodes { id }
+    }
   }
 }
 """.strip()
@@ -201,8 +204,8 @@ def update_list_description(list_id: str, description: str, token: str) -> None:
     github_gql(GQL_UPDATE_LIST, {"listId": list_id, "description": description}, token)
 
 
-def repo_node_id(slug: str, token: str) -> tuple[str, str] | None:
-    """Resolve 'owner/name' → (global node id, nameWithOwner), or None on 404.
+def repo_node_id(slug: str, token: str) -> tuple[str, str, list[str]] | None:
+    """Resolve 'owner/name' → (global node id, nameWithOwner, existing list ids), or None on 404.
 
     Bare names fall back to the viewer as owner — owned repos live there.
     """
@@ -221,12 +224,15 @@ def repo_node_id(slug: str, token: str) -> tuple[str, str] | None:
     repo = data.get("repository")
     if repo is None:
         return None
-    return repo["id"], repo["nameWithOwner"]
+    existing_ids = [n["id"] for n in (repo.get("lists", {}).get("nodes") or []) if n.get("id")]
+    return repo["id"], repo["nameWithOwner"], existing_ids
 
 
-def add_repo_to_list(item_id: str, list_id: str, token: str) -> None:
-    """Set the lists for a repository node (one-call add to multiple lists)."""
-    github_gql(GQL_UPDATE_LISTS, {"itemId": item_id, "listIds": [list_id]}, token)
+def add_repo_to_list(item_id: str, list_id: str, token: str,
+                     existing_ids: list[str] | None = None) -> None:
+    """Add a repository node to a list while preserving its existing list memberships."""
+    merged = sorted(set(existing_ids or []) | {list_id})
+    github_gql(GQL_UPDATE_LISTS, {"itemId": item_id, "listIds": merged}, token)
 
 
 # Aspirational roadmap entries — not on GitHub yet, will retry on every run
@@ -234,9 +240,7 @@ def add_repo_to_list(item_id: str, list_id: str, token: str) -> None:
 ASPIRATIONAL: set[str] = {
     "StuartJAtkinson/sql_schema_visualizer",
     "StuartJAtkinson/homelab-mcp",
-    "StuartJAtkinson/belzona-tickets",
     "StuartJAtkinson/ask-ai",
-    "StuartJAtkinson/marvel-ontology",
     "StuartJAtkinson/stardog",
     "StuartJAtkinson/sparql.anything",
     "StuartJAtkinson/chemeter-data",
@@ -244,15 +248,10 @@ ASPIRATIONAL: set[str] = {
     "StuartJAtkinson/aw-watcher-netstatus",
     "StuartJAtkinson/aw-watcher-media-player",
     "StuartJAtkinson/timeliner",
-    "StuartJAtkinson/ddb-bridge",
-    "StuartJAtkinson/d4lf",
-    "StuartJAtkinson/WoWAnalyzer",
-    "StuartJAtkinson/xiv-resources",
-    "StuartJAtkinson/Memoria",
 }
 
 
-# 17 Lists. Membership matches TAXONOMY.md:683-702 + satellites column.
+# User Lists matching TAXONOMY.md's Hub Leaders table (2026-12-06 clean-edge pass).
 # Order is the order in the table; this is the user-facing order on the page.
 LISTS: list[dict[str, Any]] = [
     {
@@ -265,6 +264,7 @@ LISTS: list[dict[str, Any]] = [
         ),
         "members": [
             "StuartJAtkinson/sql-schema-miner",
+            "StuartJAtkinson/neo4J-SQL-Graphs",
             "SchemaCrawler/SchemaCrawler",
             "dbeaver/cloudbeaver",
             "bytebase/bytebase",
@@ -282,6 +282,7 @@ LISTS: list[dict[str, Any]] = [
             "StuartJAtkinson/homelab-designer",
             "awesome-selfhosted/awesome-selfhosted",
             "StuartJAtkinson/homelab-discovery",
+            "StuartJAtkinson/homelab-kvm",
             "StuartJAtkinson/homelab-mcp",
             "community-scripts/ProxmoxVE",
             "SimpleHomelab/Deployrr",
@@ -290,54 +291,61 @@ LISTS: list[dict[str, Any]] = [
     {
         "name": "IT Support & Device Mgmt",
         "description": (
-            "End-user IT and per-device tooling — help-desk, install, "
-            "configure, repair, find. The rung-4 leaf that keeps hands on "
-            "the box."
+            "Work ticketing, end-user IT, and per-device tooling — help-desk, "
+            "install, configure, repair, find, led by guided-tickets."
         ),
         "members": [
-            "StuartJAtkinson/belzona-tickets",
+            "StuartJAtkinson/guided-tickets",
+            "StuartJAtkinson/JiraApp",
+            "StuartJAtkinson/ZohoAPI",
+            "StuartJAtkinson/Sagex3-Script-Parser",
             "atlassian-api/atlassian-python-api",
-            "StuartJAtkinson/Jira-Lens",
+            "MayankPandey01/Jira-Lens",
             "StuartJAtkinson/EMailParseAI",
         ],
     },
     {
         "name": "Ingestion",
         "description": (
-            "Rung 6 / Data Input: pull external streams (social, calendar, "
-            "audio, web) into local repositories for downstream presentation "
-            "or analysis."
+            "Rung 6 / Data Input: pull external streams (social, footprint, calendar, "
+            "audio, web) into local repositories for facet splitting and presentation."
         ),
         "members": [
-            "StuartJAtkinson/socialMediaArchiver",
             "StuartJAtkinson/multitudes",
+            "StuartJAtkinson/socialMediaArchiver",
             "StuartJAtkinson/dnd-session-recorder",
+            "StuartJAtkinson/discord-transcriber",
             "ActivityWatch/aw-import-ical",
             "StuartJAtkinson/YouTubeCommunityPosts",
-            "StuartJAtkinson/tweetext",
-            "StuartJAtkinson/twitterscraper",
+            "clopso/tweetext",
+            "taspinar/twitterscraper",
+            "alabarga/linkedin-api",
         ],
     },
     {
         "name": "Code & Build Tooling",
         "description": (
-            "Developer productivity, code navigation, repo-level comms, "
-            "build/dep tooling. Function is dev-experience, not infra."
+            "Developer productivity, portfolio consolidation, code navigation, "
+            "and bulk repo tooling, led by git-suite."
         ),
         "members": [
             "StuartJAtkinson/git-suite",
-            "StuartJAtkinson/astral",
-            "StuartJAtkinson/all-repos",
+            "StuartJAtkinson/DoIHaveEverything",
+            "astralapp/astral",
+            "asottile/all-repos",
+            "BloopAI/bloop",
         ],
     },
     {
         "name": "Ai — Agent Tooling",
         "description": (
-            "AI agents that act on the codebase (planning, code-edit, "
-            "orchestration). Distinct from model-serving infra."
+            "AI agent harnesses and personal ToK/BFO knowledge workspaces "
+            "(Atelier-Harness + Atelier-Synthesis). Distinct from model-serving infra."
         ),
         "members": [
             "StuartJAtkinson/Atelier-Harness",
+            "StuartJAtkinson/Atelier-Synthesis",
+            "StuartJAtkinson/Multi-agent-DataAnalysis",
             "StuartJAtkinson/ask-ai",
             "Aider-AI/aider",
             "OpenDevin/OpenDevin",
@@ -348,13 +356,15 @@ LISTS: list[dict[str, Any]] = [
     {
         "name": "Ontology",
         "description": (
-            "RDF, OWL, SKOS, knowledge graphs — semantic content. Q-anchor: "
-            "knowledge graph / Q3249551 (Wikidata)."
+            "RDF, OWL, SKOS, BFO knowledge graphs, and deterministic entity "
+            "resolution. Q-anchor: knowledge graph / Q3249551 (Wikidata)."
         ),
         "members": [
-            "StuartJAtkinson/marvel-ontology",
-            "StuartJAtkinson/CommonCoreOntologies",
-            "StuartJAtkinson/ontologiesUK",
+            "StuartJAtkinson/ontology-marvel",
+            "StuartJAtkinson/Atelier-Synthesis",
+            "StuartJAtkinson/place-time",
+            "CommonCoreOntology/CommonCoreOntologies",
+            "ukparliament/ontologies",
             "StuartJAtkinson/stardog",
             "StuartJAtkinson/sparql.anything",
         ],
@@ -362,23 +372,27 @@ LISTS: list[dict[str, Any]] = [
     {
         "name": "Geospatial & Mapping",
         "description": (
-            "Maps, routing, location data, geospatial visualisation."
+            "H3 spatial-temporal indexing (place-time) and applied OSM globe-to-print "
+            "products (map-merch, consuming place-time data architecture)."
         ),
         "members": [
+            "StuartJAtkinson/place-time",
             "StuartJAtkinson/map-merch",
-            "StuartJAtkinson/streets-gl",
+            "StuartJAtkinson/EXIF-SpaceTime",
+            "StrandedKitty/streets-gl",
             "gboeing/osmnx",
             "keplergl/kepler.gl",
+            "nkarasiak/qgis-mcp",
         ],
     },
     {
         "name": "Business",
         "description": (
-            "CRM, data sync, business-object extraction from structured "
-            "sources."
+            "CRM, ERP data investigations, and applied commercial apps."
         ),
         "members": [
             "StuartJAtkinson/chemeter-data",
+            "StuartJAtkinson/map-merch",
             "StuartJAtkinson/ZohoAPI",
             "twentyhq/twenty",
         ],
@@ -392,31 +406,37 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/organised-commons",
             "StuartJAtkinson/canvassing-planner",
+            "StuartJAtkinson/UKPoliticsData",
             "StuartJAtkinson/democracy-watcher",
-            "StuartJAtkinson/federated-api-model",
+            "co-cddo/federated-api-model",
         ],
     },
     {
         "name": "Lifelogging",
         "description": (
-            "Quantified-self, activity watching, timeline aggregation. "
+            "Quantified-self, genealogy, private contacts, and timeline aggregation. "
             "Presentation layer fed by the Ingestion hub. "
             "Q-anchor: quantified self / Q5805249."
         ),
         "members": [
             "StuartJAtkinson/timelinize",
             "StuartJAtkinson/Genealogy",
+            "StuartJAtkinson/blackbook",
+            "StuartJAtkinson/yamtrack",
             "ActivityWatch/activitywatch",
             "StuartJAtkinson/aw-watcher-netstatus",
             "StuartJAtkinson/aw-watcher-media-player",
-            "StuartJAtkinson/simklExporter",
+            "NilSilva/simklExporter",
             "StuartJAtkinson/timeliner",
         ],
     },
     {
         "name": "Health",
-        "description": "Exercise, diet, training tracking.",
-        "members": ["StuartJAtkinson/traintenance"],
+        "description": "Exercise, gym equipment ontology, and training tracking.",
+        "members": [
+            "StuartJAtkinson/traintenance",
+            "yuhonas/free-exercise-db",
+        ],
     },
     {
         "name": "Travel",
@@ -425,40 +445,118 @@ LISTS: list[dict[str, Any]] = [
     },
     {
         "name": "Video",
-        "description": "Media output for the production workflow.",
-        "members": ["StuartJAtkinson/video-autoeditor"],
+        "description": "Browser-based loudness/transcript auto-editing and clip review.",
+        "members": [
+            "StuartJAtkinson/video-autoeditor",
+            "StuartJAtkinson/ClipsReview",
+            "StuartJAtkinson/VTuberLIVE",
+        ],
     },
     {
         "name": "Games — TTRPG",
         "description": "Tabletop role-playing — campaign builders, char sheets, VTT bridging.",
         "members": [
-            "StuartJAtkinson/ddb-bridge",
+            "StuartJAtkinson/foundry-vtt-ddb-bridge",
+            "StuartJAtkinson/dnd-session-recorder",
+            "StuartJAtkinson/dnd-superGroup",
+            "StuartJAtkinson/foundry-mcp-bridge",
+            "StuartJAtkinson/foundryvtt-session-scheduler",
             "StuartJAtkinson/swipe-vtt",
+            "StuartJAtkinson/media-optimizer",
             "StuartJAtkinson/dnd-aFirstStep",
+            "StuartJAtkinson/dnd-aMagaAdventure",
+            "The-RavenKing/Chronicle-Keeper",
         ],
     },
     {
-        "name": "Games — In-game Data",
+        "name": "Games — Library",
         "description": (
-            "Game-specific data tools — loot, builds, routes, parses. Domain "
-            "knowledge beats engine test (discriminator 4)."
+            "Cross-store game library aggregator (Playnite / BigBox / LaunchBox style) "
+            "and HowLongToBeat backlog tracking, led by playnite-distill."
+        ),
+        "members": [
+            "StuartJAtkinson/playnite-distill",
+            "StuartJAtkinson/SteamScrape",
+            "JosefNemec/Playnite",
+            "Depressurizer/Depressurizer",
+            "SteamGridDB/SGDBoop",
+            "dragoonDorise/EmuDeck",
+            "airscripts/awesome-steam-deck",
+        ],
+    },
+    {
+        "name": "Games — Info & Wiki",
+        "description": (
+            "Universal datamined game reference (official IDs for characters, abilities, "
+            "items, quests, locations, achievements, formulas) with UI styling only."
         ),
         "members": [
             "StuartJAtkinson/game-across-the-obelisk",
-            "StuartJAtkinson/d4lf",
-            "StuartJAtkinson/free-map-genie",
-            "StuartJAtkinson/AllaganTools",
-            "StuartJAtkinson/WoWAnalyzer",
+            "StuartJAtkinson/game-eversiege",
+            "StuartJAtkinson/gwSkills",
+            "StuartJAtkinson/d4buildsAPI",
+            "StuartJAtkinson/FFXIVAPI",
+            "StuartJAtkinson/FFXIV-Scraping",
+            "StuartJAtkinson/BOTW-Recipes",
+            "StuartJAtkinson/ZeldaRecipes",
+            "MrCheeze/botw-tools",
+            "PathOfBuildingCommunity/PathOfBuilding",
+            "Lothrik/diablo4-build-calc",
+            "WoWAnalyzer/WoWAnalyzer",
+            "Marlamin/wow.tools.local",
+            "karashiiro/xiv-resources",
+            "stefanuros/ror2-item-cheat-sheet",
+        ],
+    },
+    {
+        "name": "Games — Checklists",
+        "description": (
+            "Playthrough, missables, and 100% completion checklists keyed to official "
+            "datamined IDs and auto-ticked from save files, account APIs, or HowLongToBeat."
+        ),
+        "members": [
+            "StuartJAtkinson/game-baldurs-gate-3",
+            "StuartJAtkinson/EldenRingMap",
+            "StuartJAtkinson/FFXIVQuestMap",
+            "dunajevs/GoDex",
+            "V1P3R-FMG/free-map-genie",
+            "olivi-eh/xivtodo",
+            "RainingChain/PkCompletionist",
+            "joric/maps",
+        ],
+    },
+    {
+        "name": "Games — Mods & Runtime",
+        "description": (
+            "Mod-to-save synchronisation (syncmods), in-game plugins and overlays "
+            "(loot filters, WoW/FFXIV addons, DFHack), save managers, and decompilations."
+        ),
+        "members": [
+            "StuartJAtkinson/d4lf-personal",
+            "StuartJAtkinson/wow-sja-addon",
             "StuartJAtkinson/FFXIVPlugin",
-            "StuartJAtkinson/xiv-resources",
-            "StuartJAtkinson/Memoria",
+            "StuartJAtkinson/rood-boi",
+            "StuartJAtkinson/rood-reverse",
+            "Critical-Impact/InventoryTools",
+            "Nik-Potokar/XIVSlothCombo",
+            "NotAdam/Lumina",
+            "josh-perry/Tetra-Master-Clone",
+            "WowUp/WowUp",
+            "una-xiv/umbra",
+            "Albeoris/Memoria",
+            "DFHack/dfhack",
+            "Dwarf-Therapist/Dwarf-Therapist",
+            "noxifoxi/SoulsSpeedruns-Save-Organizer",
+            "omgftw/DarkSoulsSaveManager",
+            "OpenMW/openmw",
         ],
     },
     {
         "name": "Games — Collectibles",
-        "description": "Physical card/figure collection tracking.",
+        "description": "Physical card/figure collection tracking, led by tcg-collection-planner.",
         "members": [
-            "StuartJAtkinson/card-collector",
+            "StuartJAtkinson/tcg-collection-planner",
+            "jessejputnam/card-collector",
         ],
     },
 ]
@@ -506,8 +604,8 @@ def main() -> int:
                 members_skipped += 1
                 skipped_details.append(f"  - {spec['name']}: {slug} (404)")
                 continue
-            node_id, _ = rid
-            add_repo_to_list(node_id, lst["id"], github_token)
+            node_id, _, existing_ids = rid
+            add_repo_to_list(node_id, lst["id"], github_token, existing_ids)
             members_added += 1
 
     print()

@@ -1,0 +1,81 @@
+From 70d3a3771b5020e5facdcfa807ee37eb93146727 Mon Sep 17 00:00:00 2001
+From: Stuart Atkinson <stuartjatkinson@homelab>
+Date: Sun, 17 May 2026 04:47:04 +0100
+Subject: [PATCH] fix: use absolute uv path in generated MCP client configs
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+MCP clients such as Claude Code, Cursor, and Zed spawn the MCP server
+process via Node.js, which inherits a stripped-down PATH that typically
+does not include the directories where uv is installed on the user's
+system (~/.cargo/bin, ~/.local/bin on Linux/macOS; %USERPROFILE%\.local\bin
+on Windows).
+
+When install.py writes "command": "uv" into the generated config, the
+command resolves fine when the user runs it from their own shell, but
+silently fails when the MCP client tries to spawn it — the process never
+starts and the tools are never registered.
+
+Fix: resolve the full absolute path to uv at install time via
+shutil.which("uv") and write that path into the generated configs
+instead of the bare name. The existing uv-not-found fallback (use venv
+python directly) is unchanged.
+
+Affected: _local_entry(), _zed_local_entry(), and the claude-code
+print_only path in configure_client(). The --remote / uvx paths are
+unaffected (uvx is a different executable with its own PATH concerns).
+
+Confirmed on: Windows 11, uv installed via the official installer to
+%USERPROFILE%\.local\bin, Claude Code as the MCP client.
+---
+ install.py | 19 +++++++++++++------
+ 1 file changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/install.py b/install.py
+index e1eba51..8b220e3 100644
+--- a/install.py
++++ b/install.py
+@@ -133,9 +133,13 @@ def setup_venv() -> None:
+ 
+ 
+ def _local_entry() -> dict:
+-    if shutil.which("uv"):
++    uv = shutil.which("uv")
++    if uv:
++        # Use the resolved absolute path so the config works when spawned by MCP clients
++        # (e.g. Node.js-based clients like Claude Code) that inherit a stripped PATH which
++        # may not include the directory where uv is installed (~/.cargo/bin, ~/.local/bin, etc.)
+         return {
+-            "command": "uv",
++            "command": uv,
+             "args": ["run", "--no-sync", "src/qgis_mcp/server.py"],
+             "cwd": str(REPO_DIR),
+         }
+@@ -154,10 +158,11 @@ def _remote_entry() -> dict:
+ 
+ 
+ def _zed_local_entry() -> dict:
+-    if shutil.which("uv"):
++    uv = shutil.which("uv")
++    if uv:
+         return {
+             "command": {
+-                "path": "uv",
++                "path": uv,  # absolute path — Zed spawns outside the user shell, same PATH issue
+                 "args": ["run", "--no-sync", "src/qgis_mcp/server.py"],
+                 "env": {"QGIS_MCP_TRANSPORT": "stdio"},
+             },
+@@ -264,8 +269,10 @@ def configure_client(client_name: str, remote: bool) -> None:
+     if info.get("print_only"):
+         if remote:
+             cmd = f'claude mcp add qgis -- uvx --from "{GITHUB_URL}" qgis-mcp-server'
+-        elif shutil.which("uv"):
+-            cmd = "claude mcp add qgis -- uv run --no-sync src/qgis_mcp/server.py"
++        elif uv := shutil.which("uv"):
++            # Use the absolute path to uv — Claude Code spawns MCP servers via Node.js,
++            # which does not inherit the shell PATH, so bare "uv" will not resolve.
++            cmd = f'claude mcp add qgis --cwd "{REPO_DIR}" -- "{uv}" run --no-sync src/qgis_mcp/server.py'
+             print(f"  Run this from {REPO_DIR}:")
+         else:
+             python = str(_venv_python())

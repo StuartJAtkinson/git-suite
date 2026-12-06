@@ -1,0 +1,933 @@
+From 1856999f74407125160ee03c5f1e1e26037a9811 Mon Sep 17 00:00:00 2001
+From: Stuart John Atkinson <stuart.john.atkinson@hotmail.com>
+Date: Wed, 14 Aug 2024 19:49:42 +0100
+Subject: [PATCH 1/4] Added attribute mapping
+
+---
+ html-tree-generator.js |  3 ++-
+ popup.css              |  6 ++++++
+ popup.js               | 11 ++++++++++-
+ 3 files changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/html-tree-generator.js b/html-tree-generator.js
+index 633626e..92cf7a3 100644
+--- a/html-tree-generator.js
++++ b/html-tree-generator.js
+@@ -1,4 +1,3 @@
+-
+ chrome.runtime.sendMessage(scanPage());
+ /**
+ *	Grabs the root dom element and builds a tree object that may be displayed in the popup.
+@@ -10,6 +9,7 @@ function scanPage() {
+ 		var id = domElement.id;
+ 		var classes = domElement.classList;
+ 		var tagName = domElement.tagName;
++		var attributes = Array.from(domElement.attributes).map(attr => ({ name: attr.name, value: attr.value }));
+ 		var children = domElement.children;
+ 		var scannedChildren = [];
+ 		for (var i = 0; i < children.length; i++) {
+@@ -19,6 +19,7 @@ function scanPage() {
+ 			tag: tagName,
+ 			id: id,
+ 			classes: classes,
++			attributes: attributes,
+ 			children: scannedChildren
+ 		}
+ 	}
+diff --git a/popup.css b/popup.css
+index 8872e8a..9167b4b 100644
+--- a/popup.css
++++ b/popup.css
+@@ -113,3 +113,9 @@ ul {
+ 	color: #8cc152;
+ 	text-align: center;
+ }
++
++/* Attributes Styling */
++.attributes {
++    font-size: 0.9em;
++    color: #555;
++}
+\ No newline at end of file
+diff --git a/popup.js b/popup.js
+index b8a57cc..7c56cce 100644
+--- a/popup.js
++++ b/popup.js
+@@ -43,6 +43,16 @@ function buildTree(root) {
+ 	function _buildNode(node) {
+ 		var nodeString = '<li>';
+ 		nodeString += '<a class="node" data-tag="' + node.tag + '" data-childcount=' + node.children.length + ' data-id="' + node.id + '">' + node.tag + '</a>';
++		
++		// Add attributes as a tooltip or in a details section
++		if (node.attributes.length > 0) {
++			nodeString += '<div class="attributes">';
++			node.attributes.forEach(attr => {
++				nodeString += '<span>' + attr.name + ': ' + attr.value + '</span><br>';
++			});
++			nodeString += '</div>';
++		}
++
+ 		// Add the children as a sublist if any.
+ 		if (node.children.length > 0) {
+ 			nodeString += '<ul>';
+@@ -55,4 +65,3 @@ function buildTree(root) {
+ 		return nodeString;
+ 	}
+ }
+-
+
+From f33ead419fd8c91ed17b4ca16b04947c81491243 Mon Sep 17 00:00:00 2001
+From: "codeautopilot[bot]"
+ <131053011+codeautopilot[bot]@users.noreply.github.com>
+Date: Wed, 14 Aug 2024 19:56:43 +0100
+Subject: [PATCH 2/4] autopilot proposal (#2)
+
+---
+ background.js |  8 ++++++++
+ manifest.json | 18 ++++++++++++------
+ popup.html    | 20 ++++++++++----------
+ popup.js      | 19 +++++++++----------
+ 4 files changed, 39 insertions(+), 26 deletions(-)
+ create mode 100644 background.js
+
+diff --git a/background.js b/background.js
+new file mode 100644
+index 0000000..0114cb0
+--- /dev/null
++++ b/background.js
+@@ -0,0 +1,8 @@
++chrome.browserAction.onClicked.addListener(function() {
++    chrome.windows.create({
++        url: 'popup.html',
++        type: 'popup',
++        width: 800,
++        height: 600
++    });
++});
+\ No newline at end of file
+diff --git a/manifest.json b/manifest.json
+index ef8e765..76cb4ca 100644
+--- a/manifest.json
++++ b/manifest.json
+@@ -6,10 +6,16 @@
+   "browser_action": {
+       "default_popup": "popup.html"
+   },
+-  "icons": {"16": "icon16.png",
+-           "48": "icon48.png",
+-          "128": "icon128.png" },
++  "icons": {
++    "16": "icon16.png",
++    "48": "icon48.png",
++    "128": "icon128.png"
++  },
+   "permissions": [
+-    "activeTab"
+-  ]
+-}
++    "activeTab",
++    "tabs"
++  ],
++  "background": {
++    "scripts": ["background.js"]
++  }
++}
+\ No newline at end of file
+diff --git a/popup.html b/popup.html
+index 1112e9c..fa03bd4 100644
+--- a/popup.html
++++ b/popup.html
+@@ -4,20 +4,20 @@
+   <head>
+     <title>HTML Tree Generator</title>
+     <link rel="stylesheet" type="text/css" href="popup.css"></link>
+-    <script src="popup.js"></script>
++    <script src="popup.js" defer></script>
+   </head>
+   <body>
+     <div class="tree" id="tree">
+-    	<h1 class="loading">Loading...</h1>
++      <h1 class="loading">Loading...</h1>
+     </div>
+     <div id="details">
+-    	<h1>HTML Tree Generator</h1>
+-		<hr />
+-		<h2>Node Details</h2>
+-		<h3><strong>Tag Name: </strong><span id="tagName"></span></h3>
+-		<h3><strong>Node ID: </strong><span id="nodeId"></span></h3>
+-		<h3><strong># of Children: </strong><span id="childrenCount"></span></h3>
+-		<a href="http://joelsaupe.com" target="_blank">Brought to you by Joel Saupe</a>
++      <h1>HTML Tree Generator</h1>
++      <hr />
++      <h2>Node Details</h2>
++      <h3><strong>Tag Name: </strong><span id="tagName"></span></h3>
++      <h3><strong>Node ID: </strong><span id="nodeId"></span></h3>
++      <h3><strong># of Children: </strong><span id="childrenCount"></span></h3>
++      <a href="http://joelsaupe.com" target="_blank">Brought to you by Joel Saupe</a>
+     </div>
+   </body>
+-</html>
++</html>
+\ No newline at end of file
+diff --git a/popup.js b/popup.js
+index 7c56cce..ea4af74 100644
+--- a/popup.js
++++ b/popup.js
+@@ -1,4 +1,5 @@
+ window.onload = onWindowLoad;
++
+ /**
+ *	Listen for a message in order to know when to build the tree.
+ */
+@@ -12,28 +13,26 @@ chrome.runtime.onMessage.addListener(function(request, sender) {
+   	}
+ });
+ 
+-
+ /**
+ *	Load the tree script on window load.
+ *	Based on this Stackoverflow --- http://sau.pe/Z9z4/
+ */
+ function onWindowLoad() {
+-  chrome.tabs.executeScript(null, {
+-    file: "html-tree-generator.js"
++  chrome.scripting.executeScript({
++    target: {tabId: chrome.tabs.TAB_ID_NONE},
++    files: ["html-tree-generator.js"]
+   });
+ }
+ 
+-
+ /**
+ *	Update the info in the details panel to match the node that was last hovered.
+ */
+ function hoverAction() {
+-		document.getElementById('tagName').innerHTML = this.getAttribute('data-tag')
+-    	document.getElementById('nodeId').innerHTML = this.getAttribute('data-id');
+-		document.getElementById('childrenCount').innerHTML = this.getAttribute('data-childcount');
++	document.getElementById('tagName').innerHTML = this.getAttribute('data-tag');
++    document.getElementById('nodeId').innerHTML = this.getAttribute('data-id');
++	document.getElementById('childrenCount').innerHTML = this.getAttribute('data-childcount');
+ }
+ 
+-
+ /**
+ *	Builds the tree diagram that may be added to the dom.
+ */
+@@ -61,7 +60,7 @@ function buildTree(root) {
+ 			}
+ 			nodeString += '</ul>';
+ 		}
+-		nodeString += '</li>'
++		nodeString += '</li>';
+ 		return nodeString;
+ 	}
+-}
++}
+\ No newline at end of file
+
+From 0c5f5f87969b74e6003e568a91e1ead79b7c9386 Mon Sep 17 00:00:00 2001
+From: Stuart John Atkinson <stuart.john.atkinson@hotmail.com>
+Date: Wed, 14 Aug 2024 20:01:41 +0100
+Subject: [PATCH 3/4] Revert "autopilot proposal (#2)" (#3)
+
+This reverts commit f33ead419fd8c91ed17b4ca16b04947c81491243.
+---
+ background.js |  8 --------
+ manifest.json | 18 ++++++------------
+ popup.html    | 20 ++++++++++----------
+ popup.js      | 19 ++++++++++---------
+ 4 files changed, 26 insertions(+), 39 deletions(-)
+ delete mode 100644 background.js
+
+diff --git a/background.js b/background.js
+deleted file mode 100644
+index 0114cb0..0000000
+--- a/background.js
++++ /dev/null
+@@ -1,8 +0,0 @@
+-chrome.browserAction.onClicked.addListener(function() {
+-    chrome.windows.create({
+-        url: 'popup.html',
+-        type: 'popup',
+-        width: 800,
+-        height: 600
+-    });
+-});
+\ No newline at end of file
+diff --git a/manifest.json b/manifest.json
+index 76cb4ca..ef8e765 100644
+--- a/manifest.json
++++ b/manifest.json
+@@ -6,16 +6,10 @@
+   "browser_action": {
+       "default_popup": "popup.html"
+   },
+-  "icons": {
+-    "16": "icon16.png",
+-    "48": "icon48.png",
+-    "128": "icon128.png"
+-  },
++  "icons": {"16": "icon16.png",
++           "48": "icon48.png",
++          "128": "icon128.png" },
+   "permissions": [
+-    "activeTab",
+-    "tabs"
+-  ],
+-  "background": {
+-    "scripts": ["background.js"]
+-  }
+-}
+\ No newline at end of file
++    "activeTab"
++  ]
++}
+diff --git a/popup.html b/popup.html
+index fa03bd4..1112e9c 100644
+--- a/popup.html
++++ b/popup.html
+@@ -4,20 +4,20 @@
+   <head>
+     <title>HTML Tree Generator</title>
+     <link rel="stylesheet" type="text/css" href="popup.css"></link>
+-    <script src="popup.js" defer></script>
++    <script src="popup.js"></script>
+   </head>
+   <body>
+     <div class="tree" id="tree">
+-      <h1 class="loading">Loading...</h1>
++    	<h1 class="loading">Loading...</h1>
+     </div>
+     <div id="details">
+-      <h1>HTML Tree Generator</h1>
+-      <hr />
+-      <h2>Node Details</h2>
+-      <h3><strong>Tag Name: </strong><span id="tagName"></span></h3>
+-      <h3><strong>Node ID: </strong><span id="nodeId"></span></h3>
+-      <h3><strong># of Children: </strong><span id="childrenCount"></span></h3>
+-      <a href="http://joelsaupe.com" target="_blank">Brought to you by Joel Saupe</a>
++    	<h1>HTML Tree Generator</h1>
++		<hr />
++		<h2>Node Details</h2>
++		<h3><strong>Tag Name: </strong><span id="tagName"></span></h3>
++		<h3><strong>Node ID: </strong><span id="nodeId"></span></h3>
++		<h3><strong># of Children: </strong><span id="childrenCount"></span></h3>
++		<a href="http://joelsaupe.com" target="_blank">Brought to you by Joel Saupe</a>
+     </div>
+   </body>
+-</html>
+\ No newline at end of file
++</html>
+diff --git a/popup.js b/popup.js
+index ea4af74..7c56cce 100644
+--- a/popup.js
++++ b/popup.js
+@@ -1,5 +1,4 @@
+ window.onload = onWindowLoad;
+-
+ /**
+ *	Listen for a message in order to know when to build the tree.
+ */
+@@ -13,26 +12,28 @@ chrome.runtime.onMessage.addListener(function(request, sender) {
+   	}
+ });
+ 
++
+ /**
+ *	Load the tree script on window load.
+ *	Based on this Stackoverflow --- http://sau.pe/Z9z4/
+ */
+ function onWindowLoad() {
+-  chrome.scripting.executeScript({
+-    target: {tabId: chrome.tabs.TAB_ID_NONE},
+-    files: ["html-tree-generator.js"]
++  chrome.tabs.executeScript(null, {
++    file: "html-tree-generator.js"
+   });
+ }
+ 
++
+ /**
+ *	Update the info in the details panel to match the node that was last hovered.
+ */
+ function hoverAction() {
+-	document.getElementById('tagName').innerHTML = this.getAttribute('data-tag');
+-    document.getElementById('nodeId').innerHTML = this.getAttribute('data-id');
+-	document.getElementById('childrenCount').innerHTML = this.getAttribute('data-childcount');
++		document.getElementById('tagName').innerHTML = this.getAttribute('data-tag')
++    	document.getElementById('nodeId').innerHTML = this.getAttribute('data-id');
++		document.getElementById('childrenCount').innerHTML = this.getAttribute('data-childcount');
+ }
+ 
++
+ /**
+ *	Builds the tree diagram that may be added to the dom.
+ */
+@@ -60,7 +61,7 @@ function buildTree(root) {
+ 			}
+ 			nodeString += '</ul>';
+ 		}
+-		nodeString += '</li>';
++		nodeString += '</li>'
+ 		return nodeString;
+ 	}
+-}
+\ No newline at end of file
++}
+
+From a69e50f4acfc9a4262d1d9460bb00c27fb2b6bcf Mon Sep 17 00:00:00 2001
+From: Stuart John Atkinson <stuart.john.atkinson@hotmail.com>
+Date: Wed, 2 Oct 2024 11:02:40 +0100
+Subject: [PATCH 4/4] Attempt to make it it's own page
+
+---
+ html-tree-generator.js |  49 +++++++-------
+ index.html             |  30 +++++++++
+ index.js               |  84 ++++++++++++++++++++++++
+ popup.css              | 142 +++++++++++++++++++++--------------------
+ popup.html             |  19 +++---
+ popup.js               |  86 ++++++++++++-------------
+ 6 files changed, 263 insertions(+), 147 deletions(-)
+ create mode 100644 index.html
+ create mode 100644 index.js
+
+diff --git a/html-tree-generator.js b/html-tree-generator.js
+index 92cf7a3..86f2fbf 100644
+--- a/html-tree-generator.js
++++ b/html-tree-generator.js
+@@ -1,26 +1,29 @@
+-chrome.runtime.sendMessage(scanPage());
+-/**
+-*	Grabs the root dom element and builds a tree object that may be displayed in the popup.
+-*/
+-function scanPage() {
++document.addEventListener('DOMContentLoaded', function() {
++	scanPage();
++  });
++  
++  /**
++  *	Grabs the root dom element and builds a tree object that may be displayed in the popup.
++  */
++  function scanPage() {
+ 	return _scanElement(document.documentElement);
+-
++  
+ 	function _scanElement(domElement) {
+-		var id = domElement.id;
+-		var classes = domElement.classList;
+-		var tagName = domElement.tagName;
+-		var attributes = Array.from(domElement.attributes).map(attr => ({ name: attr.name, value: attr.value }));
+-		var children = domElement.children;
+-		var scannedChildren = [];
+-		for (var i = 0; i < children.length; i++) {
+-			scannedChildren.push(_scanElement(children[i]));
+-		}
+-		return {
+-			tag: tagName,
+-			id: id,
+-			classes: classes,
+-			attributes: attributes,
+-			children: scannedChildren
+-		}
++	  var id = domElement.id;
++	  var classes = domElement.classList;
++	  var tagName = domElement.tagName;
++	  var attributes = Array.from(domElement.attributes).map(attr => ({ name: attr.name, value: attr.value }));
++	  var children = domElement.children;
++	  var scannedChildren = [];
++	  for (var i = 0; i < children.length; i++) {
++		scannedChildren.push(_scanElement(children[i]));
++	  }
++	  return {
++		tag: tagName,
++		id: id,
++		classes: classes,
++		attributes: attributes,
++		children: scannedChildren
++	  };
+ 	}
+-}
+\ No newline at end of file
++  }
+\ No newline at end of file
+diff --git a/index.html b/index.html
+new file mode 100644
+index 0000000..126bd69
+--- /dev/null
++++ b/index.html
+@@ -0,0 +1,30 @@
++<!doctype html>
++<html>
++  <head>
++    <title>HTML Tree Generator</title>
++    <link rel="stylesheet" type="text/css" href="popup.css"></link>
++  </head>
++  <body>
++    <div id="details">
++        <h1>HTML Tree Generator</h1>
++        <hr />
++        <form id="urlForm">
++          <label for="urlInput">Enter URL:</label>
++          <input type="text" id="urlInput" name="urlInput" required>
++          <button type="submit">Load</button>
++        </form>
++        <button id="generateTree" style="display: none;">Generate Tree</button>
++        <h2>Node Details</h2>
++        <h3><strong>Tag Name: </strong><span id="tagName"></span></h3>
++        <h3><strong>Node ID: </strong><span id="nodeId"></span></h3>
++        <h3><strong># of Children: </strong><span id="childrenCount"></span></h3>
++    </div>
++    <div class="container">
++        <iframe id="contentFrame" style="width: 50%; height: 80vh; display: none;"></iframe>
++        <div class="tree" id="tree">
++          <h1 class="loading">Loading...</h1>
++        </div>
++    </div>
++    <script src="index.js"></script>
++  </body>
++</html>
+\ No newline at end of file
+diff --git a/index.js b/index.js
+new file mode 100644
+index 0000000..d8906ba
+--- /dev/null
++++ b/index.js
+@@ -0,0 +1,84 @@
++document.getElementById('urlForm').addEventListener('submit', function(event) {
++    event.preventDefault();
++    const url = document.getElementById('urlInput').value;
++    const iframe = document.getElementById('contentFrame');
++    iframe.src = url;
++    iframe.style.display = 'block';
++    document.getElementById('generateTree').style.display = 'block';
++  });
++
++  document.getElementById('generateTree').addEventListener('click', function() {
++    const iframe = document.getElementById('contentFrame');
++    scanPageInIframe(iframe);
++  });
++  
++  
++  function scanPageInIframe(iframe) {
++    const iframeDocument = iframe.contentDocument || iframe.contentWindow.document;
++    const tree = buildTree(scanPage(iframeDocument));
++    document.getElementById('tree').innerHTML = tree;
++    addHoverListeners();
++  }
++  
++  function scanPage(document) {
++    return _scanElement(document.documentElement);
++  
++    function _scanElement(domElement) {
++      var id = domElement.id;
++      var classes = domElement.classList;
++      var tagName = domElement.tagName;
++      var attributes = Array.from(domElement.attributes).map(attr => ({ name: attr.name, value: attr.value }));
++      var children = domElement.children;
++      var scannedChildren = [];
++      for (var i = 0; i < children.length; i++) {
++        scannedChildren.push(_scanElement(children[i]));
++      }
++      return {
++        tag: tagName,
++        id: id,
++        classes: classes,
++        attributes: attributes,
++        children: scannedChildren
++      };
++    }
++  }
++  
++  function buildTree(root) {
++    return '<ul>' + _buildNode(root) + '</ul>';
++  
++    function _buildNode(node) {
++      var nodeString = '<li>';
++      nodeString += '<a class="node" data-tag="' + node.tag + '" data-childcount=' + node.children.length + ' data-id="' + node.id + '">' + node.tag + '</a>';
++      
++      if (node.attributes.length > 0) {
++        nodeString += '<div class="attributes">';
++        node.attributes.forEach(attr => {
++          nodeString += '<span>' + attr.name + ': ' + attr.value + '</span><br>';
++        });
++        nodeString += '</div>';
++      }
++  
++      if (node.children.length > 0) {
++        nodeString += '<ul>';
++        for (var i = 0; i < node.children.length; i++) {
++          nodeString += _buildNode(node.children[i]);
++        }
++        nodeString += '</ul>';
++      }
++      nodeString += '</li>';
++      return nodeString;
++    }
++  }
++  
++  function addHoverListeners() {
++    var nodes = document.getElementsByClassName('node');
++    for (var i = 0; i < nodes.length; i++) {
++      nodes[i].addEventListener('mouseover', hoverAction);
++    }
++  }
++  
++  function hoverAction() {
++    document.getElementById('tagName').innerHTML = this.getAttribute('data-tag');
++    document.getElementById('nodeId').innerHTML = this.getAttribute('data-id');
++    document.getElementById('childrenCount').innerHTML = this.getAttribute('data-childcount');
++  }
+\ No newline at end of file
+diff --git a/popup.css b/popup.css
+index 9167b4b..fedf701 100644
+--- a/popup.css
++++ b/popup.css
+@@ -1,65 +1,70 @@
+ /* General Styling */
+ html {
+-	width: 800px;
+-	height: 600px;
++	width: 100%;
++	height: 100%;
+ 	padding: 30px 50px;
+-}
+-a {
++  }
++  a {
+ 	cursor: pointer;
+-}
+-
+-.node:hover, .node:hover + ul .node {
++  }
++  
++  .node:hover, .node:hover + ul .node {
+ 	background-color: rgba(140, 193, 82,0.3);
+-}
+-
+-ul {
++  }
++  
++  ul {
+ 	list-style-type: none;
+-}
+-
+-.loading {
+-	position: fixed;
++  }
++  
++  .loading {
+ 	display: block;
+ 	text-align: center;
+ 	font-size: 5em;
+ 	color: #8cc152;
+-}
+-
+-/* Tree Styling */
+-.tree {
++  }
++  
++  /* Container Styling */
++  .container {
++	display: flex;
++	justify-content: space-between;
++  }
++  
++  /* Tree Styling */
++  .tree {
+ 	display: inline-block;
+-}
+-.tree > ul ul {
+-	
++	width: 45%;
++  }
++  .tree > ul ul {
+ 	padding-left: 50px;
+-	margin-left: 10px
+-}
+-.tree li {
++	margin-left: 10px;
++  }
++  .tree li {
+ 	margin: 15px 0px;
+ 	position: relative;
+-}
+-.tree .node {
++  }
++  .tree .node {
+ 	border: solid 1px #ccc;
+ 	border-radius: 4px;
+ 	padding: 3px 6px;
+ 	white-space: nowrap;
+-}
+-.tree > ul ul li:not(:last-of-type):after {
++  }
++  .tree > ul ul li:not(:last-of-type):after {
+ 	position: absolute;
+ 	content: '';
+ 	border-left: solid 1px #ccc;
+ 	height: calc(100% + 15px);
+ 	left: -50px;
+ 	top: -11px;
+-}
+-.tree > ul ul li:last-of-type:after {
++  }
++  .tree > ul ul li:last-of-type:after {
+ 	position: absolute;
+ 	content: '';
+ 	border-left: solid 1px #ccc;
+-    height: 17px;
+-    left: -50px;
+-    top: -11px;
+-}
+-.tree > ul ul li:before {
++	height: 17px;
++	left: -50px;
++	top: -11px;
++  }
++  .tree > ul ul li:before {
+ 	position: absolute;
+ 	content: '';
+ 	border-bottom: solid 1px #ccc;
+@@ -67,55 +72,54 @@ ul {
+ 	width: 50px;
+ 	left: -50px;
+ 	top: 5px;
+-}
+-
+-/* Node Hover */
+-.node:hover + ul li:not(:last-of-type):after {
++  }
++  
++  /* Node Hover */
++  .node:hover + ul li:not(:last-of-type):after {
+ 	border-left: solid 2px #eb5a46;
+-}
+-.node:hover + ul li:last-of-type:after {
++  }
++  .node:hover + ul li:last-of-type:after {
+ 	border-left: solid 2px #eb5a46;
+-}
+-.node:hover + ul li:before {
++  }
++  .node:hover + ul li:before {
+ 	border-bottom: solid 2px #eb5a46;
+-	
+-}
+-
+-/* Details Styling */
+-#details {
+-	position: fixed;
++  }
++  
++  /* Details Styling */
++  #details {
++	/* position: fixed; */
+ 	background-color: white;
+ 	padding: 10px 20px;
+ 	top: 20px;
+-	right: 20px;
++	left: 20px;
+ 	width: 200px;
+ 	border: solid 1px #ccc;
+ 	border-radius: 3px;
+ 	box-shadow: 0px 2px 3px rgba(0,0,0,0.22);
+ 	transition: 1s;
+-}
+-
+-#details h1 {
++  }
++  
++  #details h1 {
+ 	text-align: center;
+ 	color: #8cc152;
+-}
+-
+-#details h2 {
++  }
++  
++  #details h2 {
+ 	text-align: center;
+-}
+-
+-#details strong {
++  }
++  
++  #details strong {
+ 	color: #ccc;
+-}
+-
+-#details a {
++  }
++  
++  #details a {
+ 	display: block;
+ 	color: #8cc152;
+ 	text-align: center;
+-}
+-
+-/* Attributes Styling */
+-.attributes {
+-    font-size: 0.9em;
+-    color: #555;
+-}
+\ No newline at end of file
++  }
++  
++  /* Attributes Styling */
++  .attributes {
++	font-size: 0.9em;
++	color: #555;
++  }
+\ No newline at end of file
+diff --git a/popup.html b/popup.html
+index 1112e9c..dfcc15e 100644
+--- a/popup.html
++++ b/popup.html
+@@ -1,5 +1,4 @@
+ <!doctype html>
+-
+ <html>
+   <head>
+     <title>HTML Tree Generator</title>
+@@ -8,16 +7,16 @@
+   </head>
+   <body>
+     <div class="tree" id="tree">
+-    	<h1 class="loading">Loading...</h1>
++      <h1 class="loading">Loading...</h1>
+     </div>
+     <div id="details">
+-    	<h1>HTML Tree Generator</h1>
+-		<hr />
+-		<h2>Node Details</h2>
+-		<h3><strong>Tag Name: </strong><span id="tagName"></span></h3>
+-		<h3><strong>Node ID: </strong><span id="nodeId"></span></h3>
+-		<h3><strong># of Children: </strong><span id="childrenCount"></span></h3>
+-		<a href="http://joelsaupe.com" target="_blank">Brought to you by Joel Saupe</a>
++      <h1>HTML Tree Generator</h1>
++      <hr />
++      <h2>Node Details</h2>
++      <h3><strong>Tag Name: </strong><span id="tagName"></span></h3>
++      <h3><strong>Node ID: </strong><span id="nodeId"></span></h3>
++      <h3><strong># of Children: </strong><span id="childrenCount"></span></h3>
++      <a href="http://joelsaupe.com" target="_blank">Brought to you by Joel Saupe</a>
+     </div>
+   </body>
+-</html>
++</html>
+\ No newline at end of file
+diff --git a/popup.js b/popup.js
+index 7c56cce..3f10b22 100644
+--- a/popup.js
++++ b/popup.js
+@@ -1,67 +1,63 @@
+ window.onload = onWindowLoad;
++
+ /**
+ *	Listen for a message in order to know when to build the tree.
+ */
+-chrome.runtime.onMessage.addListener(function(request, sender) {
+-	// Build the tree.
+-	document.getElementById('tree').innerHTML = buildTree(request);
+-	// Add mouseover listener to each node label.
+-  	var nodes = document.getElementsByClassName('node');
+-  	for (var i = 0; i < nodes.length; i++) {
+-  		nodes[i].addEventListener('mouseover', hoverAction);
+-  	}
++document.addEventListener('DOMContentLoaded', function() {
++  // Build the tree.
++  document.getElementById('tree').innerHTML = buildTree(scanPage());
++  // Add mouseover listener to each node label.
++  var nodes = document.getElementsByClassName('node');
++  for (var i = 0; i < nodes.length; i++) {
++    nodes[i].addEventListener('mouseover', hoverAction);
++  }
+ });
+ 
+-
+ /**
+ *	Load the tree script on window load.
+-*	Based on this Stackoverflow --- http://sau.pe/Z9z4/
+ */
+ function onWindowLoad() {
+-  chrome.tabs.executeScript(null, {
+-    file: "html-tree-generator.js"
+-  });
++  // No need to execute script, just call scanPage directly
++  scanPage();
+ }
+ 
+-
+ /**
+ *	Update the info in the details panel to match the node that was last hovered.
+ */
+ function hoverAction() {
+-		document.getElementById('tagName').innerHTML = this.getAttribute('data-tag')
+-    	document.getElementById('nodeId').innerHTML = this.getAttribute('data-id');
+-		document.getElementById('childrenCount').innerHTML = this.getAttribute('data-childcount');
++  document.getElementById('tagName').innerHTML = this.getAttribute('data-tag');
++  document.getElementById('nodeId').innerHTML = this.getAttribute('data-id');
++  document.getElementById('childrenCount').innerHTML = this.getAttribute('data-childcount');
+ }
+ 
+-
+ /**
+ *	Builds the tree diagram that may be added to the dom.
+ */
+ function buildTree(root) {
+-	return '<ul>' + _buildNode(root) + '</ul>';
+-
+-	function _buildNode(node) {
+-		var nodeString = '<li>';
+-		nodeString += '<a class="node" data-tag="' + node.tag + '" data-childcount=' + node.children.length + ' data-id="' + node.id + '">' + node.tag + '</a>';
+-		
+-		// Add attributes as a tooltip or in a details section
+-		if (node.attributes.length > 0) {
+-			nodeString += '<div class="attributes">';
+-			node.attributes.forEach(attr => {
+-				nodeString += '<span>' + attr.name + ': ' + attr.value + '</span><br>';
+-			});
+-			nodeString += '</div>';
+-		}
+-
+-		// Add the children as a sublist if any.
+-		if (node.children.length > 0) {
+-			nodeString += '<ul>';
+-			for (var i = 0; i < node.children.length; i++) {
+-				nodeString += _buildNode(node.children[i]);
+-			}
+-			nodeString += '</ul>';
+-		}
+-		nodeString += '</li>'
+-		return nodeString;
+-	}
+-}
++  return '<ul>' + _buildNode(root) + '</ul>';
++
++  function _buildNode(node) {
++    var nodeString = '<li>';
++    nodeString += '<a class="node" data-tag="' + node.tag + '" data-childcount=' + node.children.length + ' data-id="' + node.id + '">' + node.tag + '</a>';
++    
++    // Add attributes as a tooltip or in a details section
++    if (node.attributes.length > 0) {
++      nodeString += '<div class="attributes">';
++      node.attributes.forEach(attr => {
++        nodeString += '<span>' + attr.name + ': ' + attr.value + '</span><br>';
++      });
++      nodeString += '</div>';
++    }
++
++    // Add the children as a sublist if any.
++    if (node.children.length > 0) {
++      nodeString += '<ul>';
++      for (var i = 0; i < node.children.length; i++) {
++        nodeString += _buildNode(node.children[i]);
++      }
++      nodeString += '</ul>';
++    }
++    nodeString += '</li>';
++    return nodeString;
++  }
++}
+\ No newline at end of file

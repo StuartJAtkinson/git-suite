@@ -832,47 +832,60 @@ audio, web) and Media Acquisition (media for leisure) were decided earlier;
 Productivity joins them on 2026-11-21 as the third and last of the input
 pipelines, carrying the email/document/web-automation side.
 
-## Hub leaders — atelier projects *(decided 2026-10-11, revised 2026-10-12)*
+## Hub leaders — atelier projects *(decided 2026-10-11, revised 2026-12-06 clean-edge pass)*
 
 Manual promotion, per [[hubs-emerge-not-seeded]]: a leader is an owned, atelier-driven
 repo that neighbouring repos in its leaf get feature-absorbed into. Leaves with no
-owned project stay leaderless.
+owned project stay leaderless. All 101 public forks were resolved in the 2026-12-06
+clean-edge pass (4 detached to private owned repos: `timelinize`, `EldenRingMap`,
+`rood-boi`, `rood-reverse`; 9 minor patches rescued locally; 29 unstarred upstreams
+starred; 101 public forks staged for deletion), and all 8 `2026-05-25` empty stubs
+(`work-hub`, `homelab-core`, `map-suite`, `code-suite`, `game-hub`, `media-hub`,
+`ontology-align`, `personal-ai-os`) were folded into their real Atelier leaders and deleted.
 
-| Hub | Leader | Satellites (owned) | Absorb candidates (third-party) |
+| Hub | Leader | Satellites (owned) | Absorb candidates (starred third-party) |
 |---|---|---|---|
-| Database | sql-schema-miner | — | SchemaCrawler · *sql_schema_visualizer* · cloudbeaver · bytebase |
-| Homelab | homelab-designer | — | awesome-selfhosted · homelab-discovery · *homelab-mcp* · ProxmoxVE · Deployrr |
-| IT Support & Device Mgmt | *belzona-tickets* | — | jira · atlassian-api/atlassian-python-api · Jira-Lens · EMailParseAI |
-| Ingestion *(rung 6, Data Input)* | socialMediaArchiver | multitudes · dnd-session-recorder · aw-import-ical | YouTubeCommunityPosts · tweetext · twitterscraper |
-| Code & Build Tooling | git-suite | — | StuartJAtkinson/astral · all-repos |
-| Ai — agent tooling | Atelier-Harness | *ask-ai* | aider · OpenDevin · Archon · crewAI-examples |
-| Ontology | *marvel-ontology* | — | CommonCoreOntologies · ontologiesUK · skoseditor · *sparql.anything* · IAO |
-| Geospatial & Mapping | map-merch | — | streets-gl · gboeing/osmnx · kepler.gl |
-| Business | *chemeter-data* | — | ZohoAPI · twenty |
-| Civic & Public Affairs | organised-commons | canvassing-planner | *democracy-watcher* · federated-api-model |
-| Lifelogging *(presentation)* | timelinize | Genealogy | ActivityWatch · aw-watcher-* · simklExporter · *timeliner* |
-| Health | *traintenance* | — | — |
-| Travel | *travel-planner* | — | — |
-| Video | *video-autoeditor* | — | — |
-| Games — TTRPG | FoundryVTT | *ddb-bridge* · swipe-vtt · dnd-aFirstStep | — |
-| Games — library | Playnite *(local install, no remote)* | — | — |
-| Games — in-game data | *game-across-the-obelisk* | *d4lf* | free-map-genie · AllaganTools · WoWAnalyzer · FFXIVPlugin · *xiv-resources* · *Memoria* |
-| Games — collectibles | *card-collection* | — | card-collector |
+| Database | sql-schema-miner | neo4J-SQL-Graphs | SchemaCrawler · *sql_schema_visualizer* · cloudbeaver · bytebase |
+| Homelab | homelab-designer | homelab-discovery · homelab-kvm | awesome-selfhosted · *homelab-mcp* · ProxmoxVE · Deployrr · Infisical · winutil · linutil |
+| Work & Ticket Mgmt | guided-tickets | JiraApp · ZohoAPI · Sagex3-Script-Parser | atlassian-api/atlassian-python-api · MayankPandey01/Jira-Lens · twentyhq/twenty |
+| Ingestion *(rung 6, Data Input)* | multitudes | socialMediaArchiver · dnd-session-recorder · discord-transcriber · YouTubeCommunityPosts · YouTubeExtension · STTScrape | ActivityWatch/aw-import-ical · clopso/tweetext · taspinar/twitterscraper · alabarga/linkedin-api |
+| Code & Build Tooling | git-suite | DoIHaveEverything · UsefulCodeToMakeGists | astralapp/astral · asottile/all-repos · BloopAI/bloop · league1991/CodeAtlasVsix |
+| Ai — agent runtime | Atelier-Harness | *ask-ai* | Aider-AI/aider · OpenDevin/OpenDevin · coleam00/Archon · crewAIInc/crewAI-examples |
+| Ai & Ontology — personal graph | Atelier-Synthesis | Multi-agent-DataAnalysis · EMailParseAI · LangFlowProject · Ontologies | The-Vibe-Company/quivr · CommonCoreOntology/CommonCoreOntologies · ukparliament/ontologies · *sparql.anything* · BFO-ontology/IAO |
+| Ontology — entity resolution | ontology-marvel | — | boogheta/Marvel · emreparker/marvel-comics · GrandComicsDatabase |
+| Spatial & Temporal Ontology | place-time | — | nkarasiak/qgis-mcp · onthegomap/planetiler · trollius/OSM2World · StrandedKitty/streets-gl · openindoor6 · Azgaar/Fantasy-Map-Generator |
+| Applied Geospatial Business | map-merch | EXIF-SpaceTime | gboeing/osmnx · keplergl/kepler.gl |
+| Business *(ERP / data)* | *chemeter-data* | *sage-x3-sei-reporting* · *sage-x3-data-investigations* | twentyhq/twenty |
+| Civic & Public Affairs | organised-commons | canvassing-planner · UKPoliticsData | *democracy-watcher* · co-cddo/federated-api-model |
+| Lifelogging *(presentation)* | timelinize | Genealogy · blackbook · AncestryBrowsableSchema | ActivityWatch/activitywatch · *aw-watcher-netstatus* · *aw-watcher-media-player* · NilSilva/simklExporter · *timeliner* |
+| Media Tracking | yamtrack | AIPhotoRestore | FuzzyGrim/Yamtrack · CBRO/CBL-ReadingLists · comictagger/comictagger · TagStudioDev/TagStudio |
+| Home Automation | smarthome-ecovax | — | home-assistant/core |
+| Health | traintenance | — | yuhonas/free-exercise-db |
+| Travel | travel-planner | — | — |
+| Video | video-autoeditor | ClipsReview · VTuberLIVE | OpenNewsLabs/autoEdit_2 · 169/intelli-video |
+| Games — TTRPG | foundry-vtt-ddb-bridge | dnd-superGroup · foundry-mcp-bridge · foundryvtt-session-scheduler · swipe-vtt · media-optimizer · dnd-aFirstStep · dnd-aMagaAdventure · ddb-importer · crlngn-ddb-bridge · monks-active-tiles · lib-wrapper · socketlib · midi-qol · dae | The-RavenKing/Chronicle-Keeper · Beyond20 · fvtt-campaign-builder · open5e · mikemol/donjonrp · Azgaar/Armoria |
+| Games — library | playnite-distill | SteamScrape | JosefNemec/Playnite · Depressurizer/Depressurizer · SteamGridDB/SGDBoop · dragoonDorise/EmuDeck · airscripts/awesome-steam-deck *(+ HowLongToBeat completion sync)* |
+| Games — info & wiki | game-across-the-obelisk | game-eversiege · game-sinsOfASolarEmpire · game-dungeonQuest · gwSkills · d4buildsAPI · FFXIVAPI · FFXIV-Scraping · BOTW-Recipes · ZeldaRecipes | MrCheeze/botw-tools · PathOfBuildingCommunity/PathOfBuilding · Lothrik/diablo4-build-calc · WoWAnalyzer/WoWAnalyzer · Marlamin/wow.tools.local · karashiiro/xiv-resources · stefanuros/ror2-item-cheat-sheet · PokeAPI/pokeapi |
+| Games — checklists | game-baldurs-gate-3 | EldenRingMap · FFXIVQuestMap | dunajevs/GoDex · V1P3R-FMG/free-map-genie · olivi-eh/xivtodo · RainingChain/PkCompletionist · joric/maps *(+ HowLongToBeat / savefile / API auto-tick)* |
+| Games — mods & runtime | d4lf-personal | wow-sja-addon · FFXIVPlugin · rood-boi · rood-reverse | Critical-Impact/InventoryTools · Nik-Potokar/XIVSlothCombo · NotAdam/Lumina · josh-perry/Tetra-Master-Clone · WowUp/WowUp · una-xiv/umbra · Albeoris/Memoria · DFHack/dfhack · Dwarf-Therapist/Dwarf-Therapist · noxifoxi/SoulsSpeedruns-Save-Organizer · omgftw/DarkSoulsSaveManager · OpenMW/openmw |
+| Games — collectibles | tcg-collection-planner | — | jessejputnam/card-collector · MagicTheGathering/mtg-sdk-python |
 
 Cross-hub feature flows (not membership):
 
 | From | To | Feature |
 |---|---|---|
-| dnd-session-recorder | Ontology | entity resolution |
-| sql-schema-miner | Business | business-object extraction from SQL |
-| Ingestion | Lifelogging | ingest → present pipeline |
+| place-time | map-merch | `place-time` provides the H3 spatial-temporal ontology, Overpass templates, and data architecture package; `map-merch` resolves its saved shapes and OSM elements onto `place-time` data types as an applied business app |
+| dnd-session-recorder | Atelier-Synthesis / ontology-marvel | entity resolution |
+| sql-schema-miner | guided-tickets / Business | business-object extraction from SQL |
+| Ingestion (`multitudes`) | Lifelogging (`timelinize`) | ingest → present pipeline |
+| Games — info & wiki | Games — checklists | official datamined entity IDs (`characters`, `abilities`, `items`, `quests`, `locations`, `achievements`) feed checklist rows |
+| Games — library (`playnite-distill`) | Games — checklists | game-level backlog & HowLongToBeat completion tiers link to per-game `game-<title>` checklists |
 
-Decisions: Games splits four ways (TTRPG · library · in-game data · collectibles) ·
-Playnite and card-collection stay separate · organised-commons leads Civic ·
-git-suite and Atelier-Harness are separate hubs · marvel-ontology leads Ontology ·
-Genealogy files under Lifelogging · ingestion is its own hub at rung 6, presentation
-stays with timelinize.
+Decisions: Clean-edge zero-fork policy (2026-12-06): active fork-derived projects live as **owned private non-fork repos** (`timelinize`, `EldenRingMap`, `rood-boi`, `rood-reverse`, `d4lf-personal`, `yamtrack`, `swipe-vtt`, `media-optimizer`, `foundry-mcp-bridge`), while unmodified upstream references live exclusively in GitHub Stars ·
+all 8 `2026-05-25` empty umbrella stubs (`work-hub`, `homelab-core`, `map-suite`, `code-suite`, `game-hub`, `media-hub`, `ontology-align`, `personal-ai-os`) folded into their real working Atelier leaders and deleted ·
+`place-time` (foundational spatial-temporal ontology & package) and `map-merch` (explicit applied business app consuming `place-time` data architecture) stay separate hubs with a documented package dependency ·
+`d4lf-personal` leads **Games — mods & runtime** (replacing the unmodified `AllaganTools` fork) ·
+`guided-tickets` leads Work & Ticket Mgmt · `ontology-marvel` leads Entity Resolution · `Atelier-Synthesis` leads the BFO/ToK Personal Graph paired with `Atelier-Harness` · `multitudes` leads Ingestion while presentation stays with `timelinize`.
 
-*Italicised entries are aspirational — not yet published on GitHub (Stuart's
-roadmap). `tools/bootstrap_lists.py` keeps them in its `ASPIRATIONAL` set and
-silently skips them until they materialise.*
+*Italicised entries are aspirational or local-only workspaces not yet published on GitHub.
+`tools/bootstrap_lists.py` keeps them in its `ASPIRATIONAL` set and silently skips them until they materialise.*
