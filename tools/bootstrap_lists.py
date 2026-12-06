@@ -484,10 +484,9 @@ LISTS: list[dict[str, Any]] = [
         "members": [
             "StuartJAtkinson/game-across-the-obelisk",
             "StuartJAtkinson/game-eversiege",
-            "StuartJAtkinson/gwSkills",
-            "StuartJAtkinson/FFXIV-Scraping",
-            "StuartJAtkinson/BOTW-Recipes",
-            "StuartJAtkinson/ZeldaRecipes",
+            "StuartJAtkinson/game-zelda-botw",
+            "StuartJAtkinson/game-guild-wars",
+            "StuartJAtkinson/game-final-fantasy-xiv",
             "StuartJAtkinson/Pokedex-RL",
             "StuartJAtkinson/PokeManager",
             "StuartJAtkinson/BlossomsPokemonGoManager",
