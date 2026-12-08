@@ -1,47 +1,49 @@
 <script>
-  import { session, lastStep } from '$lib/stores';
-  import { browser } from '$app/environment';
-  import { goto } from '$app/navigation';
   import { page } from '$app/stores';
+  import { api } from '$lib/api';
+  import { suite, suiteError, loadSuite } from '$lib/stores';
   import '../app.css';
 
-  function logout() {
-    session.set(null);
-    goto('/');
-  }
+  let refreshing = false;
 
-  $: active = (href) => $page.url.pathname.startsWith(href) ? 'active' : '';
-  // Remember the last real workflow route so landing on "/" can resume it.
-  $: if (browser && $page.url.pathname && $page.url.pathname !== '/') {
-    lastStep.set($page.url.pathname);
+  $: active = (href) => ($page.url.pathname.startsWith(href) ? 'active' : '');
+  $: snap = $suite?.snapshot;
+
+  async function refresh() {
+    refreshing = true;
+    suiteError.set('');
+    try {
+      await api.refresh();
+      await loadSuite(true);
+    } catch (e) {
+      suiteError.set(e.message);
+    } finally {
+      refreshing = false;
+    }
   }
 </script>
 
 <nav>
-  <a href="/" class="brand">git-suite</a>
+  <a href="/lists" class="brand">git-suite</a>
   <div class="links">
-    <a href="/setup" class={active('/setup')}>Setup</a>
-    <a href="/scan" class={active('/scan')}>Scan</a>
-    <a href="/cluster" class={active('/cluster')}>Cluster</a>
-    <a href="/promote" class={active('/promote')}>Own</a>
-    <a href="/order" class={active('/order')}>Order</a>
-    <a href="/triage" class={active('/triage')}>Triage</a>
-    <a href="/execute" class={active('/execute')}>Execute</a>
-    <a href="/install" class={active('/install')}>Install</a>
-    <a href="/summary" class={active('/summary')}>Summary</a>
+    <a href="/lists" class={active('/lists')}>Lists</a>
+    <a href="/hubs" class={active('/hubs')}>Hubs &amp; Satellites</a>
+    <a href="/features" class={active('/features')}>Features</a>
+    <a href="/distribute" class={active('/distribute')}>Distribute</a>
+    <a href="/suite" class={active('/suite')}>Domain Suite</a>
   </div>
   <span class="spacer"></span>
-  {#if $session}
-    <div class="user">
-      {#if $session.avatar_url}
-        <img src={$session.avatar_url} alt={$session.github_user} />
-      {/if}
-      <span>{$session.github_user}</span>
-      <button class="ghost sm" on:click={logout}>Logout</button>
-    </div>
+  {#if snap}
+    <span class="user">
+      <span>{snap.owned} owned · {snap.stars} stars · {snap.scanned_at?.slice(0, 16) ?? 'never scanned'}</span>
+    </span>
   {/if}
+  <button class="sm secondary" on:click={refresh} disabled={refreshing}>
+    {refreshing ? 'Refreshing…' : 'Refresh GitHub'}
+  </button>
 </nav>
 
 <main>
+  {#if $suiteError}<div class="error-msg">{$suiteError}</div>{/if}
   <slot />
 </main>

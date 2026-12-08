@@ -14,7 +14,6 @@
     "vite": "^8.0.0"
   },
   "dependencies": {
-    "@sveltejs/adapter-static": "^3.0.10",
-    "d3-force": "^3.0.0"
+    "@sveltejs/adapter-static": "^3.0.10"
   }
 }

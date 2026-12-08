@@ -5,16 +5,15 @@
 > phases are headings and every slice is one commit-sized, self-contained line.
 > **Human-only** items carry no checkbox, so Auto never picks them up.
 
-**Now:** no milestone queued — Phases 1–4 and Later are shipped (Phase 4 marked ✅
-2026-09-29). Reviewed 2026-11-21: the human taxonomy walk's open calls are all
-answered — the tree's next work is Rung 5 (Data & Content) and Rung 6 (Data Input),
-which will raise its own calls, not a feature. Docker deployment was removed on
-purpose (2026-07-23), so no deploy milestone either.
-
-**Grouping (2026-11-13):** the Cluster page was reworked into an AI-driven,
-human-in-the-loop refinement backed by a durable **grouping ledger** and an
-**MCP server** — see [`GROUPING.md`](GROUPING.md) for the method and
-[`MCP.md`](MCP.md) for the surface. 219 tests.
+**Now:** no milestone queued. On 2026-12-08 the app was refactored from the
+nine-stage pipeline (Setup → Scan → Cluster → Own → Order → Triage → Execute →
+Install → Summary) into a five-view cockpit — Lists · Hubs & Satellites ·
+Features · Distribute · Domain Suite — over the grouping ledger, the plan and
+the local hub repos. The in-app LLM and embedding chains, API-key and PAT
+storage, fork promotion, hub-repo generation, the Wikidata install DAG, the
+drift scheduler and the MCP server were removed. See
+[`ui/ROADMAP.md`](ui/ROADMAP.md) for what exists now. The phases below are the
+history of the pre-refactor app.
 
 **Human-only:** the taxonomy questions live in CONSIDERATIONS.md, numbered (`1.`),
 which Auto's pause count and interview don't see yet — atelier-harness ROADMAP M2b
@@ -23,8 +22,8 @@ Q7–Q11, Q13–Q15, Q17); the decisions are recorded in `TAXONOMY.md` and `ISSU
 The next walk (Rung 5 — Data & Content, Rung 6 — Data Input) will raise its own
 calls, each with a visual in `CONSIDERATIONS.html`.
 
-Self-hosted web app for consolidating a sprawling GitHub portfolio into a small
-set of maintained "hubs" (absorb / archive / keep). Hubs are not predefined — they
+Originally a self-hosted web app for consolidating a sprawling GitHub portfolio
+into a small set of maintained "hubs" (absorb / archive / keep). Hubs are not predefined — they
 emerge from the live GitHub scan (cluster → promote/create) and are processed
 manually with assistance; planning is cheap/local/reversible, execution is a
 separate deliberate step against GitHub.
