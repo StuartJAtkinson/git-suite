@@ -64,6 +64,7 @@ Health: `http://localhost:2801/health`. API docs: `/docs`.
 | **Hubs & Satellites** | plan + ledger + snapshot + local dirs | Per hub: its leaf, description, satellites with checkout / language / last push, staged folders, open items by priority. Plus keeps and any owned repo with no role |
 | **Features** | hub `ISSUES.md` | Every open item per hub, with its `[P1]`–`[P3]` priority |
 | **Distribute** | hub `ISSUES.md` | The prioritised items across all hubs, P1 first, with a launch prompt to copy for the hub's own repo |
+| **Semantics** | ledger + `semantics.json` | The Wikidata concept behind each leaf: candidates ranked by lexical overlap, embeddings and Wikidata's own relevance; you confirm the one that fits |
 | **Domain Suite** | plan + `TAXONOMY.md` + hub docs | One hub in depth: leaf, scope and boundary, OSS/commercial alternatives, cross-hub flows, satellites, open items, `ROADMAP.md` |
 
 The nav's **Refresh GitHub** button replaces the snapshot with live GitHub
@@ -78,6 +79,10 @@ The nav's **Refresh GitHub** button replaces the snapshot with live GitHub
 | `GET /api/suite` | The whole payload behind the five views: `snapshot`, `leaves`, `repos`, `hubs`, `flows` |
 | `POST /api/ledger/settle` | `{repo, clump}` — file a live repo into a leaf, unplace it (`clump: null`), or forget a repo that is no longer on GitHub |
 | `POST /api/refresh` | Re-snapshot owned repos and stars from GitHub |
+| `GET /api/semantics` | The confirmed anchors: leaf → Wikidata concept |
+| `GET /api/semantics/{leaf}/suggest` | Candidate concepts for a leaf, ranked |
+| `POST /api/semantics/assign` | Confirm a Q-id as the leaf's concept |
+| `DELETE /api/semantics/{leaf}` | Remove the leaf's concept |
 
 `repos[]` rows carry: `key`, `kind` (owned / star), `leaf`, `status`, `role`,
 `hub`, `local`, `live`, and the snapshot metadata (description, language, stars,
@@ -92,8 +97,35 @@ topics, archived, fork, private, pushed_at, size). `flows[]` is the
 | `~/.git-suite/plan.json` | by hand or by an agent |
 | `~/.git-suite/state.db` | `POST /api/refresh` (tables: `repos`, `starred_repo`, `scan_meta`) |
 
-Older tables in an existing `state.db` (sessions, cluster results, hub order,
-drift snapshots, …) are left on disk untouched; nothing reads them.
+`state.db` holds only the GitHub snapshot (`repos`, `starred_repo`,
+`scan_meta`). The older tables — sessions, cluster results, hub order, drift
+snapshots, the embeddings cache — were dropped on 2026-12-08; a backup of the
+file was kept at `~/.git-suite/state.db.bak-2026-12-08`.
+
+## Semantic anchors
+
+`services/semantics.py` assigns each leaf a Wikidata concept. Candidates come
+from Wikidata (labels, subclass hierarchy, the vocabulary of the broad roots);
+they are ranked by a synthesis of four signals:
+
+| Signal | Weight | What it captures |
+|---|---|---|
+| lexical | 0.44 | how much of the concept's label the leaf's own words cover |
+| name embedding | 0.17 | the leaf name against the concept (Nomic, local via Ollama) |
+| search rank | 0.27 | Wikidata's own relevance for the leaf's name and topics |
+| class bonus | 0.12 | a concept (has subclasses) beats a product of the same name |
+
+The leaf's repo centroid is computed and returned as a signal too, but does not
+enter the score: it is dominated by whatever a single repo happens to be named
+(a leaf containing "ExifTool" pulled every candidate toward it).
+
+Everything is local except the Wikidata queries: `ollama pull
+nomic-embed-text`, no API key. Fetched concepts and embeddings are cached in
+`~/.git-suite/semantics.db` (derived — safe to delete); confirmed assignments
+live in `~/.git-suite/semantics.json`.
+
+The MCP server (`mcp_server.py`) exposes the same thing: `gitsuite://semantics`
+plus the `suggest_concept` / `assign_concept` tools. See `MCP.md`.
 
 ---
 

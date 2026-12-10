@@ -20,11 +20,18 @@
   onMount(loadSuite);
 
   $: rows = $suite?.repos ?? [];
-  $: leaves = $suite?.leaves ?? [];
+  $: leafStars = rows.reduce((m, r) => {
+    if (r.leaf) m[r.leaf] = (m[r.leaf] || 0) + (r.stars || 0);
+    return m;
+  }, {});
   $: leafCount = rows.reduce((m, r) => {
     if (r.leaf) m[r.leaf] = (m[r.leaf] || 0) + 1;
     return m;
   }, {});
+  // Biggest leaves first, by the stars their repos hold.
+  $: leaves = [...($suite?.leaves ?? [])].sort(
+    (a, b) => (leafStars[b.slug] || 0) - (leafStars[a.slug] || 0) || a.name.localeCompare(b.name)
+  );
   $: shown = rows.filter(
     (r) =>
       (leaf ? r.leaf === leaf : true) &&
@@ -79,7 +86,7 @@
       </button>
       {#each leaves as l (l.slug)}
         <button class="ghost sm" class:active={leaf === l.slug} title={l.description} on:click={() => (leaf = l.slug)}>
-          {l.name} ({leafCount[l.slug] || 0})
+          {l.name} <span class="quiet">{(leafStars[l.slug] || 0).toLocaleString()}★</span>
         </button>
       {/each}
     </aside>

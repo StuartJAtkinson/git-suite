@@ -30,6 +30,7 @@
     <a href="/hubs" class={active('/hubs')}>Hubs &amp; Satellites</a>
     <a href="/features" class={active('/features')}>Features</a>
     <a href="/distribute" class={active('/distribute')}>Distribute</a>
+    <a href="/semantics" class={active('/semantics')}>Semantics</a>
     <a href="/suite" class={active('/suite')}>Domain Suite</a>
   </div>
   <span class="spacer"></span>

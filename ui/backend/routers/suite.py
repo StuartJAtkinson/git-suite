@@ -12,6 +12,7 @@ works on that repo.
 """
 from __future__ import annotations
 
+import collections
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ from pydantic import BaseModel
 import grouping_store
 import plan_store
 from database import get_db
+from services import semantics
 from services.github import GitHubAuthError, list_repos, list_starred, validate_token
 
 log = logging.getLogger(__name__)
@@ -184,6 +186,7 @@ async def get_suite():
     meta, owned, stars = await _snapshot()
     ledger = grouping_store.load()
     statuses, clumps = ledger["statuses"], ledger["clumps"]
+    anchors = semantics.load_assignments()
     plan = plan_store.get_plan()
     hubs = plan["hubs"]
 
@@ -237,7 +240,8 @@ async def get_suite():
             "owned": len(owned),
             "stars": len(stars),
         },
-        "leaves": [{"slug": s, "name": c.get("name", s), "description": c.get("description", "")}
+        "leaves": [{"slug": s, "name": c.get("name", s), "description": c.get("description", ""),
+                    "concept": anchors.get(s)}
                    for s, c in sorted(clumps.items())],
         "repos": sorted(rows, key=lambda r: r["key"].lower()),
         "hubs": hub_rows,
@@ -269,6 +273,63 @@ async def settle(body: SettleRequest):
         raise HTTPException(status_code=404, detail=res["error"])
     grouping_store.save(ledger)
     return res
+
+
+class AssignRequest(BaseModel):
+    leaf: str
+    qid: str
+
+
+@router.get("/semantics")
+async def get_semantics():
+    """The semantic anchors: which Wikidata concept each leaf is assigned."""
+    return {"assignments": semantics.load_assignments()}
+
+
+@router.get("/semantics/{leaf}/suggest")
+async def suggest_semantics(leaf: str, k: int = 6):
+    """Candidate concepts for a leaf, ranked by the leaf's name and by what
+    its repos actually hold."""
+    _, owned, stars = await _snapshot()
+    ledger = grouping_store.load()
+    clump = ledger["clumps"].get(leaf)
+    if clump is None:
+        raise HTTPException(status_code=404, detail=f"unknown leaf {leaf!r}")
+    meta = {r["name"]: r for r in owned}
+    meta.update({s["full_name"]: s for s in stars})
+    members = [k for k, s in ledger["statuses"].items() if s.get("clump") == leaf]
+    repos = []
+    for key in members:
+        m = meta.get(key)
+        if not m:
+            continue
+        repos.append({"key": key, "text": f"{m.get('aim') or m.get('description') or ''} "
+                                           f"{m.get('language') or ''} {' '.join(_topics(m.get('topics')))}"})
+    topics = [t for t, n in collections.Counter(
+        t for r in repos for t in _topics(meta[r["key"]].get("topics"))).most_common(4) if n >= 4]
+    profile = {"name": clump.get("name", leaf), "description": clump.get("description", ""),
+               "topics": topics, "repos": repos}
+    try:
+        candidates = semantics.suggest(profile, k=k)
+    except semantics.SemanticsError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return {"leaf": leaf, "candidates": candidates}
+
+
+@router.post("/semantics/assign")
+async def assign_semantics(body: AssignRequest):
+    """Confirm a Wikidata concept for a leaf."""
+    try:
+        entry = semantics.assign(body.leaf, body.qid)
+    except semantics.SemanticsError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return entry
+
+
+@router.delete("/semantics/{leaf}")
+async def unassign_semantics(leaf: str):
+    semantics.unassign(leaf)
+    return {"leaf": leaf, "assigned": False}
 
 
 @router.post("/refresh")

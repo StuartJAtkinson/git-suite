@@ -16,4 +16,5 @@ export const api = {
   suite: () => req('GET', '/api/suite'),
   refresh: () => req('POST', '/api/refresh'),
   settle: (repo, clump) => req('POST', '/api/ledger/settle', { repo, clump }),
+  assign: (leaf, qid) => req('POST', '/api/semantics/assign', { leaf, qid }),
 };
