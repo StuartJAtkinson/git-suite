@@ -16,6 +16,8 @@
   let filter = 'all';
   let leaf = '';
   let busy = '';
+  let dragSlug = '';
+  let overSlug = '';
 
   onMount(loadSuite);
 
@@ -28,10 +30,8 @@
     if (r.leaf) m[r.leaf] = (m[r.leaf] || 0) + 1;
     return m;
   }, {});
-  // Biggest leaves first, by the stars their repos hold.
-  $: leaves = [...($suite?.leaves ?? [])].sort(
-    (a, b) => (leafStars[b.slug] || 0) - (leafStars[a.slug] || 0) || a.name.localeCompare(b.name)
-  );
+  // The leaves come in the order the user arranged them; the app imposes none.
+  $: leaves = $suite?.leaves ?? [];
   $: shown = rows.filter(
     (r) =>
       (leaf ? r.leaf === leaf : true) &&
@@ -55,6 +55,27 @@
       suiteError.set(e.message);
     } finally {
       busy = '';
+    }
+  }
+
+  function onDragStart(slug) {
+    dragSlug = slug;
+  }
+
+  async function onDrop(slug) {
+    const from = leaves.findIndex((l) => l.slug === dragSlug);
+    const to = leaves.findIndex((l) => l.slug === slug);
+    dragSlug = '';
+    overSlug = '';
+    if (from < 0 || to < 0 || from === to) return;
+    const next = leaves.map((l) => l.slug);
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    suiteError.set('');
+    try {
+      await api.leafOrder(next);
+      await loadSuite(true);
+    } catch (e) {
+      suiteError.set(e.message);
     }
   }
 </script>
@@ -84,8 +105,26 @@
       <button class="ghost sm" class:active={leaf === ''} on:click={() => (leaf = '')}>
         All leaves ({rows.length})
       </button>
+      <p class="muted order-hint">Drag a leaf to rearrange the order.</p>
       {#each leaves as l (l.slug)}
-        <button class="ghost sm" class:active={leaf === l.slug} title={l.description} on:click={() => (leaf = l.slug)}>
+        <button
+          class="ghost sm"
+          class:active={leaf === l.slug}
+          class:over={overSlug === l.slug}
+          draggable="true"
+          title={l.description}
+          on:click={() => (leaf = l.slug)}
+          on:dragstart={() => onDragStart(l.slug)}
+          on:dragover={(e) => {
+            e.preventDefault();
+            overSlug = l.slug;
+          }}
+          on:dragleave={() => (overSlug = '')}
+          on:drop={(e) => {
+            e.preventDefault();
+            onDrop(l.slug);
+          }}
+        >
           {l.name} <span class="quiet">{(leafStars[l.slug] || 0).toLocaleString()}★</span>
         </button>
       {/each}
@@ -128,8 +167,10 @@
 <style>
   .lists { display: grid; grid-template-columns: 230px 1fr; gap: 1rem; align-items: start; }
   aside { display: flex; flex-direction: column; gap: 0.2rem; }
-  aside button { text-align: left; }
+  aside button { text-align: left; cursor: grab; }
   aside button.active { background: var(--info-bg); color: #1e40af; }
+  aside button.over { border-color: var(--brand); }
+  .order-hint { margin: 0 0 0.3rem; font-size: 0.78rem; }
   tr.gone td { opacity: 0.55; }
   td.desc { color: var(--muted-text); max-width: 520px; }
 </style>

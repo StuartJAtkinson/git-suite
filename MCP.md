@@ -43,9 +43,9 @@ Catalyst, Harness, and the frontend must use the same git-suite state directory 
 
 ## What matching covers
 
-Matching reads the docs of every local checkout, not only the hubs: `README.md`, `ROADMAP.md`, `ISSUES.md`, `ISSUES-ARCHIVE.md`, `docs/*.md`, and the retired repos staged under `reference/` and `campaigns/`. A folder renamed away from its repo still resolves to that repo through its origin remote, and a repo folded into a hub is still found under the hub that holds it.
+Matching reads the markdown of every local checkout, not only the hubs. It assumes no file or folder names: a folder that holds a README is a project in its own right and its markdown is filed under that project's name, so a repo folded into a hub is found under the hub that holds it. Folders holding a vault of notes rather than documentation are left out. A folder renamed away from its repo still resolves to that repo through its origin remote.
 
-Terms are weighted by rarity across the corpus, so a word in most docs cannot carry a match on its own, and a reworded proposal retrieves the earlier record rather than creating a second one. The recommendation names the hub to extend when the match is a hub, the existing project to continue when it is a satellite, and the folded repo to reuse when it is retired work staged inside a hub.
+Terms are weighted by rarity across the corpus, so a word in most docs cannot carry a match on its own, and a reworded proposal retrieves the earlier record rather than creating a second one. The recommendation names the hub to extend when the match is a hub, the existing project to continue when it is a satellite, and the folded repo to reuse when it is retired work inside a hub.
 
 A proposal the matcher cannot place is `defer`, not a clearance to create a repo. Matching reads local checkouts only: a repo that has never been cloned here, or work that exists only in a discussion, will not be found.
 

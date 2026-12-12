@@ -17,5 +17,6 @@ export const api = {
   considerations: () => req('GET', '/api/considerations'),
   refresh: () => req('POST', '/api/refresh'),
   settle: (repo, clump) => req('POST', '/api/ledger/settle', { repo, clump }),
+  leafOrder: (slugs) => req('POST', '/api/ledger/leaf-order', { slugs }),
   assign: (leaf, qid) => req('POST', '/api/semantics/assign', { leaf, qid }),
 };

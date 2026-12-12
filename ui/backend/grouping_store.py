@@ -28,6 +28,7 @@ def _seed() -> dict:
     return {
         "statuses": {},   # repo_key -> {status, clump, confidence, why}
         "clumps": {},     # slug -> {name, description, confidence}
+        "leaf_order": [], # the leaf slugs in the order the user arranged them
         "answers": [],
         "pending": [],
         "round": 0,
@@ -65,6 +66,24 @@ def reset() -> dict:
     ledger = _seed()
     save(ledger)
     return ledger
+
+
+def ordered_leaves(ledger: dict) -> list[str]:
+    """Leaf slugs in the order the user arranged them. Leaves they have not
+    ordered yet follow, by name — no leaf is ever hidden by the ordering."""
+    clumps = ledger["clumps"]
+    order = [s for s in ledger.get("leaf_order", []) if s in clumps]
+    rest = sorted((s for s in clumps if s not in set(order)), key=lambda s: clumps[s].get("name", s).lower())
+    return order + rest
+
+
+def set_leaf_order(ledger: dict, slugs: list[str]) -> list[str]:
+    """Record the user's arrangement of the leaves. Slugs that do not exist are
+    ignored, so a stale client cannot corrupt the ledger."""
+    clumps = ledger["clumps"]
+    kept = [s for s in slugs if s in clumps]
+    ledger["leaf_order"] = kept
+    return kept
 
 
 def summary(ledger: dict | None = None) -> dict:

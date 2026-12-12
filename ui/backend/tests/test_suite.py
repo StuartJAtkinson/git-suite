@@ -131,6 +131,25 @@ def test_suite_payload(client):
     assert data["snapshot"]["scanned_at"] == "2026-12-07 10:00:00"
 
 
+def test_leaf_order_is_the_users(client, isolated_grouping):
+    """The order of the leaves is the user's, not the app's."""
+    assert client.post("/api/ledger/leaf-order", json={"slugs": ["beta", "alpha"]}).status_code == 200
+    assert [leaf["slug"] for leaf in client.get("/api/suite").json()["leaves"]] == ["beta", "alpha"]
+
+    ledger = isolated_grouping.load()
+    assert ledger["leaf_order"] == ["beta", "alpha"]
+
+    # a slug that is not a leaf is ignored, and no leaf is dropped
+    client.post("/api/ledger/leaf-order", json={"slugs": ["beta", "nonsense"]})
+    assert [leaf["slug"] for leaf in client.get("/api/suite").json()["leaves"]] == ["beta", "alpha"]
+
+    # a leaf the user has not ordered yet still appears, after the ordered ones
+    ledger = isolated_grouping.load()
+    ledger["clumps"]["gamma"] = {"name": "Gamma", "description": "third", "confidence": 1.0}
+    isolated_grouping.save(ledger)
+    assert [leaf["slug"] for leaf in client.get("/api/suite").json()["leaves"]] == ["beta", "alpha", "gamma"]
+
+
 def test_settle_files_a_new_star(client, isolated_grouping):
     assert client.post("/api/ledger/settle",
                        json={"repo": "you/new-star", "clump": "beta"}).status_code == 200

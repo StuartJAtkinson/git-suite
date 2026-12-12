@@ -237,7 +237,7 @@ async def get_suite():
             "satellites": list(hmeta.get("absorbs", [])),
             **_hub_docs(name, dirs),
         })
-    hub_rows.sort(key=lambda h: h["name"])
+    # Hubs keep the order the plan file gives them; the app imposes none.
 
     return {
         "snapshot": {
@@ -245,9 +245,9 @@ async def get_suite():
             "owned": len(owned),
             "stars": len(stars),
         },
-        "leaves": [{"slug": s, "name": c.get("name", s), "description": c.get("description", ""),
+        "leaves": [{"slug": s, "name": clumps[s].get("name", s), "description": clumps[s].get("description", ""),
                     "concept": anchors.get(s)}
-                   for s, c in sorted(clumps.items())],
+                   for s in grouping_store.ordered_leaves(ledger)],
         "repos": sorted(rows, key=lambda r: r["key"].lower()),
         "hubs": hub_rows,
         "flows": _flows(),
@@ -257,6 +257,20 @@ async def get_suite():
 class SettleRequest(BaseModel):
     repo: str
     clump: str | None = None
+
+
+class LeafOrderRequest(BaseModel):
+    slugs: list[str]
+
+
+@router.post("/ledger/leaf-order")
+async def leaf_order(body: LeafOrderRequest):
+    """Record the order the user arranged the leaves in. The order is theirs,
+    not the app's — so it is stored, not recomputed from any rule."""
+    ledger = grouping_store.load()
+    kept = grouping_store.set_leaf_order(ledger, body.slugs)
+    grouping_store.save(ledger)
+    return {"leaf_order": kept}
 
 
 @router.post("/ledger/settle")
