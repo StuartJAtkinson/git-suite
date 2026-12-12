@@ -1,4 +1,5 @@
 import json
+from services import repo_docs
 from services.considerations import consider, decide
 from fastapi.testclient import TestClient
 from main import app
@@ -8,6 +9,62 @@ from pathlib import Path
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+
+def _checkout(root: Path, folder: str, origin: str) -> Path:
+    """A minimal checkout: a .git directory holding an origin remote."""
+    path = root / folder
+    (path / ".git").mkdir(parents=True)
+    (path / ".git" / "config").write_text(f'[remote "origin"]\n\turl = {origin}\n', encoding="utf-8")
+    return path
+
+
+def test_matching_covers_folded_and_renamed_repos(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_SUITE_HOME", str(tmp_path))
+    root = tmp_path / "repos"
+    hub = _checkout(root, "organised-commons", "https://github.com/StuartJAtkinson/organised-commons.git")
+    (hub / "reference" / "canvassing-planner").mkdir(parents=True)
+    (hub / "reference" / "canvassing-planner" / "README.md").write_text(
+        "Campaign canvassing planner that assigns turf to canvassers.", encoding="utf-8")
+    renamed = _checkout(root, "SJA Addon", "https://github.com/StuartJAtkinson/wow-sja-addon.git")
+    (renamed / "README.md").write_text("WoW SJA addon notes.", encoding="utf-8")
+
+    sources = repo_docs.collect(root)
+    targets = {target for target, _, _, _ in sources}
+    assert "wow-sja-addon" in targets  # renamed folder resolves to its repo
+    assert "SJA Addon" not in targets
+    assert "canvassing-planner" in targets  # a repo folded into a hub is still found
+
+    result = consider("Campaign canvassing planner", "Assign turf to canvassers", "Catalyst", sources)
+    assert result["recommendation"]["action"] == "reuse_component"
+    assert result["recommendation"]["target"] == "canvassing-planner"
+    assert result["matches"][0]["owner"] == "organised-commons"
+    assert result["matches"][0]["source"].endswith("reference/canvassing-planner/README.md")
+
+
+def test_hub_match_asks_for_an_extension(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_SUITE_HOME", str(tmp_path))
+    sources = [("game-codex", "game-codex/README.md", "Save progress adapters for completion checklists", "game-codex")]
+    result = consider("Completion tracker", "Track completion checklists", "Catalyst", sources, {"game-codex"})
+    assert result["recommendation"]["action"] == "extend_hub"
+    assert result["recommendation"]["target"] == "game-codex"
+    satellite = consider("Checklist tracker", "Track game completion", "Catalyst", sources, set())
+    assert satellite["recommendation"]["action"] == "continue_existing"
+    assert satellite["recommendation"]["target"] == "game-codex"
+
+
+def test_reworded_proposal_reuses_the_prior_decision(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_SUITE_HOME", str(tmp_path))
+    sources = [("game-codex", "game-codex/README.md", "Save progress adapters for completion checklists")]
+    first = consider("Save progress", "Track completion checklists", "Catalyst", sources)
+    decide(first["id"], "defer", "Wait for the provider contract")
+
+    reworded = consider("Save file progress", "Track checklist completion", "Harness", [])
+    assert reworded["id"] == first["id"]
+    assert reworded["decision"]["action"] == "defer"
+
+    narrower = consider("Save progress for BG3 only", "Track BG3 quest completion", "Harness", [])
+    assert narrower["id"] != first["id"]
 
 
 def test_consideration_reuses_decision_across_callers(tmp_path, monkeypatch):

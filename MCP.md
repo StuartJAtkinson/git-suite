@@ -39,7 +39,15 @@ anything to GitHub.
 
 Before scaffolding, call `consider_project`, show the recommendation and evidence, then call `record_decision` only after the user approves an action. Valid actions are `continue_existing`, `extend_hub`, `reuse_component`, `create_new`, and `defer`. The first three require a target. If the call fails, show **Not checked**; no hits are not clearance to create a repo.
 
-Catalyst, Harness, and the frontend must use the same git-suite state directory to share decisions. Use the same title and outcome to replay a consideration from another app. Review it under **Distribute → Project considerations**. Matching currently uses local hub docs, so a wording change or missing checkout can hide overlap.
+Catalyst, Harness, and the frontend must use the same git-suite state directory to share decisions. Use the same title and outcome to replay a consideration from another app. Review it under **Distribute → Project considerations**.
+
+## What matching covers
+
+Matching reads the docs of every local checkout, not only the hubs: `README.md`, `ROADMAP.md`, `ISSUES.md`, `ISSUES-ARCHIVE.md`, `docs/*.md`, and the retired repos staged under `reference/` and `campaigns/`. A folder renamed away from its repo still resolves to that repo through its origin remote, and a repo folded into a hub is still found under the hub that holds it.
+
+Terms are weighted by rarity across the corpus, so a word in most docs cannot carry a match on its own, and a reworded proposal retrieves the earlier record rather than creating a second one. The recommendation names the hub to extend when the match is a hub, the existing project to continue when it is a satellite, and the folded repo to reuse when it is retired work staged inside a hub.
+
+A proposal the matcher cannot place is `defer`, not a clearance to create a repo. Matching reads local checkouts only: a repo that has never been cloned here, or work that exists only in a discussion, will not be found.
 
 ## What it deliberately cannot do
 

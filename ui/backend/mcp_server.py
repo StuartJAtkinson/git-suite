@@ -24,8 +24,8 @@ from mcp.server.mcpserver import MCPServer
 
 import grouping_store
 import plan_store
-from services import considerations, semantics
-from routers.suite import REPOS_ROOT, _local_dirs, _read
+from services import considerations, repo_docs, semantics
+from routers.suite import REPOS_ROOT
 
 server = MCPServer(
     name="git-suite",
@@ -86,14 +86,8 @@ def read_considerations() -> str:
 
 @server.tool(description="Check a proposed project against local hubs before scaffolding. Advisory only.")
 def consider_project(title: str, outcome: str, caller: str) -> dict:
-    hubs = plan_store.get_plan()["hubs"]
-    dirs = _local_dirs(REPOS_ROOT, set(hubs))
-    sources = (
-        (name, f"{name}/{filename}", _read(folder / filename))
-        for name, folder in dirs.items()
-        for filename in ("README.md", "ROADMAP.md", "ISSUES.md")
-    )
-    return considerations.consider(title, outcome, caller, sources)
+    hubs = set(plan_store.get_plan()["hubs"])
+    return considerations.consider(title, outcome, caller, repo_docs.collect(REPOS_ROOT), hubs)
 
 
 @server.tool(description="Record a human-approved project decision and rationale. Does not create projects or issues.")
