@@ -24,7 +24,8 @@ from mcp.server.mcpserver import MCPServer
 
 import grouping_store
 import plan_store
-from services import semantics
+from services import considerations, semantics
+from routers.suite import REPOS_ROOT, _local_dirs, _read
 
 server = MCPServer(
     name="git-suite",
@@ -77,6 +78,27 @@ def read_plan() -> str:
 
 
 # ── tools ───────────────────────────────────────────────────────────────────
+
+@server.resource("gitsuite://considerations", description="Local project proposals and approved decisions.")
+def read_considerations() -> str:
+    return json.dumps(considerations.records(), ensure_ascii=False)
+
+
+@server.tool(description="Check a proposed project against local hubs before scaffolding. Advisory only.")
+def consider_project(title: str, outcome: str, caller: str) -> dict:
+    hubs = plan_store.get_plan()["hubs"]
+    dirs = _local_dirs(REPOS_ROOT, set(hubs))
+    sources = (
+        (name, f"{name}/{filename}", _read(folder / filename))
+        for name, folder in dirs.items()
+        for filename in ("README.md", "ROADMAP.md", "ISSUES.md")
+    )
+    return considerations.consider(title, outcome, caller, sources)
+
+
+@server.tool(description="Record a human-approved project decision and rationale. Does not create projects or issues.")
+def record_decision(id: str, action: str, rationale: str, target: str | None = None) -> dict:
+    return considerations.decide(id, action, rationale, target)
 
 @server.tool(description="List the repos in a leaf (clump), or every leaf with its member count.")
 def list_repos(clump: str | None = None) -> dict:

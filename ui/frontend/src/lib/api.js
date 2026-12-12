@@ -14,6 +14,7 @@ async function req(method, path, body) {
 
 export const api = {
   suite: () => req('GET', '/api/suite'),
+  considerations: () => req('GET', '/api/considerations'),
   refresh: () => req('POST', '/api/refresh'),
   settle: (repo, clump) => req('POST', '/api/ledger/settle', { repo, clump }),
   assign: (leaf, qid) => req('POST', '/api/semantics/assign', { leaf, qid }),

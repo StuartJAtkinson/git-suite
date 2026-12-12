@@ -21,6 +21,7 @@ anything to GitHub.
 | `gitsuite://clumps/{slug}` | one clump: name, description, confidence, member repos |
 | `gitsuite://semantics` | the semantic anchors: leaf → Wikidata concept |
 | `gitsuite://plan` | the plan: hubs, their satellites, archives, keeps |
+| `gitsuite://considerations` | local proposals, matching evidence, and recorded decisions |
 
 ## Tools
 
@@ -31,6 +32,14 @@ anything to GitHub.
 | `suggest_concept(clump, k?)` | Wikidata candidates for a leaf, ranked |
 | `assign_concept(clump, qid)` | confirm a Wikidata Q-id as the leaf's concept |
 | `unassign_concept(clump)` | remove the leaf's concept |
+| `consider_project(title, outcome, caller)` | return an advisory recommendation and evidence, or retrieve a prior proposal |
+| `record_decision(id, action, rationale, target?)` | record the user's approved decision without creating a repo or writing an issue |
+
+## Atelier preflight
+
+Before scaffolding, call `consider_project`, show the recommendation and evidence, then call `record_decision` only after the user approves an action. Valid actions are `continue_existing`, `extend_hub`, `reuse_component`, `create_new`, and `defer`. The first three require a target. If the call fails, show **Not checked**; no hits are not clearance to create a repo.
+
+Catalyst, Harness, and the frontend must use the same git-suite state directory to share decisions. Use the same title and outcome to replay a consideration from another app. Review it under **Distribute → Project considerations**. Matching currently uses local hub docs, so a wording change or missing checkout can hide overlap.
 
 ## What it deliberately cannot do
 

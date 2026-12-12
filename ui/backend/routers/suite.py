@@ -28,11 +28,16 @@ from pydantic import BaseModel
 import grouping_store
 import plan_store
 from database import get_db
-from services import semantics
+from services import considerations, semantics
 from services.github import GitHubAuthError, list_repos, list_starred, validate_token
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+
+
+@router.get("/considerations")
+def list_considerations():
+    return considerations.records()
 
 _ROOT = Path(__file__).resolve().parents[3]  # repo root — TAXONOMY.md lives there
 REPOS_ROOT = Path(os.environ.get("GIT_SUITE_REPOS", str(Path.home() / "Github")))
